@@ -1,4 +1,4 @@
-# 书签桥 0.4 · Mac 上的 Edge、Chrome 和 Safari
+# 书签桥 0.4.1 · Mac 上的 Edge、Chrome 和 Safari
 
 手机与 Mac 的 Edge 继续用微软同步。Mac 的 Edge 只发布，Chrome 和 Safari 各自读取同一份 OneDrive 加密包。Chrome 需要确认后追加，Safari 需要用户通过菜单导入一次并重新导出核对。关闭页面和助手后没有后台任务。不要打开第二条从 Chrome 或 Safari 到 Edge 的回传路径。
 
@@ -40,7 +40,7 @@ node mac/sync.mjs publish "/本机/Edge.html" "/已创建的OneDrive专用目录
 ### 3　Safari 接收
 
 - Safari 的不同[用户场景共享书签](https://support.apple.com/zh-cn/105100)。不能用另一个场景隔离真实写入。[当前 WebExtensions 兼容性表](https://github.com/mdn/browser-compat-data/blob/main/webextensions/api/bookmarks.json)没有 Safari 的书签接口支持。这里使用 [Apple 的导出](https://support.apple.com/zh-cn/guide/safari/ibrwebf10132/mac)和[原生导入](https://support.apple.com/zh-cn/guide/safari/ibrw9ffa6d10/mac)，不读写 Safari 私有数据库。
-- 在「文件」中导出最新浏览数据，仅勾选书签。导出后不要继续编辑。双击 [Safari增量助手.command](../Safari增量助手.command) 或运行 `node mac/safari-guide.mjs`，按提示拖入刚才的 `.bbx` 和 Safari 的书签 ZIP / HTML，按回车。ZIP 只接收一个 HTML 文件。按 [Apple 的格式说明](https://developer.apple.com/documentation/safariservices/importing-data-exported-from-safari) 排除带系统标识的阅读列表。
+- 在「文件」中导出最新浏览数据，仅勾选书签。若 macOS 要求鉴定，在 Mac 上用 Touch ID 或本机密码确认，等 ZIP 出现在目标目录后再继续。部分 Safari 版本的导出面板会把文件夹也计入总数，预览则单独统计网址条目。导出后不要继续编辑。双击 [Safari增量助手.command](../Safari增量助手.command) 或运行 `node mac/safari-guide.mjs`，按提示拖入刚才的 `.bbx` 和 Safari 的书签 ZIP / HTML，按回车。ZIP 中只允许一份书签 HTML，可附带同目录同名的 macOS AppleDouble 元数据。助手核对元数据的文件名、大小和格式，完整性检查通过后只解析书签。密码、历史等其他类别仍会使整包被拒绝。按 [Apple 的格式说明](https://developer.apple.com/documentation/safariservices/importing-data-exported-from-safari) 排除带系统标识的阅读列表。
 - 打开打印出的本地预览，确认后输入「生成」。如有新内容，会生成一个 `Safari-import.html`。在 Safari「文件」菜单从文件或文件夹导入浏览数据，**只选择该文件，且只导入一次**。Safari 可能在批次外再包一层「已导入」。如启用了 [iCloud Safari](https://support.apple.com/zh-cn/guide/icloud/mm9b8da4f328/icloud)，新增内容可能出现在其他 Apple 设备。
 - 再导出一次书签到新的本机文件，拖入助手。只有核对原有目录和可比较书签、批次数量、路径、名称、网址及新增份数都符合预期后才记账。下次打开助手会先处理尚未核验的批次。核验失败请保留现场，检查是否导入完成或同时发生了外部编辑，仅重新导出核对。**切勿再次导入旧文件。**
 - 原生导入本身是追加操作。程序能阻止未核验时重复生成和已核验后的重复计划，无法阻止在 Safari 中手工把同一文件导入两次。原生导出缺少稳定 ID，无法区分两个同名兄弟文件夹之间的互换，也不核验顺序、图标、访问时间及被过滤的网址内容。导出后到导入前的实时改动只能通过新导出来检查。导出时间超过 15 分钟、快照被改动或本机历史不一致时重新预览。
@@ -88,4 +88,4 @@ node mac/sync.mjs verify "/同一批次目录" "/本机/Safari导入后.zip"
 
 - 在项目根目录运行 `node build.mjs` 和 `node --test`。测试用合成数据、隔离临时目录和浏览器接口模拟器。测试包含密文往返与损坏、Safari ZIP 和 HTML、导出过期、预览过期、写入中断、并发变化、回放、缺失项、恢复和交互助手。
 - 浏览器复测需使用全新、未登录、未启用同步或 Floccus 的临时 Edge 与 Chrome 配置。Edge 隔离文件夹内建三层目录、一个独有网址、两个同址项和一个 Chrome 已有网址。检查只新增独有网址，再次导入新增为零。修改来源网址并保持名称，另加独有网址，下一版应报告冲突并只新增另一项。查看写前备份。用错密钥、旧包、在预览后添加目标书签都应阻止写入。
-- 本机使用正式版 Edge 159、Chrome 159 和 OneDrive 专用测试子目录完成两轮合成联调。另用匿名替换的目录结构重放 492 条对 155 条，新增 68 条，重放新增 0 条。Safari 测试使用同一浏览器产生的合成密文和模拟的导出文件。没有在日常 Safari 中导入测试数据。尚未验证 Safari 实机菜单、真实浏览器配置的原生同步、Floccus 回流、手机或第二台电脑。
+- 本机使用正式版 Edge 159、Chrome 159 和 OneDrive 专用测试子目录完成两轮合成联调。另用匿名替换的目录结构验证增量导入，重放新增 0 条。已通过 macOS 上 Safari 的原生菜单导出仅书签 ZIP 并用 0.4.1 读取，与面板总数核对一致。Safari 导入与重导出核验已在内存中模拟，未在日常 Safari 导入合成数据。真实浏览器配置的原生同步、Floccus 回流、手机及第二台电脑仍待验证。

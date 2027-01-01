@@ -1,8 +1,10 @@
-# 书签桥 · Mac 0.4
+# 书签桥 · Mac 0.4.1
 
 **Edge 通过 OneDrive 发布加密快照。Chrome 预览后追加，Safari 通过本机助手生成单次增量。** 两个接收端各自保留既有内容，暂缓冲突，不传播删除。首轮请先备份，并检查 Floccus 等工具不会把接收目录传回 Edge。
 
 [三浏览器操作与测试指南](docs/mac-sync.md)　[Mac 扩展目录](mac-extension/)　[Safari 增量助手](Safari增量助手.command)　[Chrome 预览截图](docs/mac-sync.png)
+
+0.4.1 修复了 macOS 导出 Safari 书签时，压缩包内的 Finder 元数据被误认为第二份书签的问题。已有的仅书签 ZIP 可以直接使用，无需手动解压。
 
 Mac 接入版和原来的隔离测试版使用不同的目录、格式和本地记录。0.4 的密钥和加密备份只能由本机用户保管，发行包不包含这些文件。Safari 的真实菜单导入与账号同步仍需实机核验。
 

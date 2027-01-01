@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "书签桥 · Mac",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Edge 加密发布，Chrome 预览并仅新增独立批次。不会删除、移动或覆盖已有书签。",
   "permissions": [
     "bookmarks",

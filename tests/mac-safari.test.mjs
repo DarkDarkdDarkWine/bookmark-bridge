@@ -46,13 +46,16 @@ async function scratch(t) {
 
 function zip(entries) {
   return execFileSync('python3', ['-I', '-S', '-B', '-c', `
-import io, json, sys, zipfile
+import io, json, sys, warnings, zipfile
+warnings.filterwarnings('ignore', message='Duplicate name: .*')
 buf = io.BytesIO()
 with zipfile.ZipFile(buf, 'w', compression=zipfile.ZIP_DEFLATED) as z:
-    for name, data in json.load(sys.stdin).items():
+    for name, data in json.load(sys.stdin):
+        if isinstance(data, dict):
+            data = bytes(data['data'])
         z.writestr(name, data)
 sys.stdout.buffer.write(buf.getvalue())
-`], { input: JSON.stringify(entries) });
+`], { input: JSON.stringify(Array.isArray(entries) ? entries : Object.entries(entries)) });
 }
 
 test('Safari 按原始根保留标题、同址链接、同名空文件夹并排除系统阅读列表', () => {
@@ -94,6 +97,57 @@ test('Safari ZIP 可读本地化 HTML，不在目录落地解压文件', async t
   await writeFile(html, sample);
   assert.deepEqual(await readSafari(html), expected);
   assert.equal((await readSafari(new URL('../fixtures/audit.html', import.meta.url)))[0].title, '收藏夹栏');
+});
+
+function appleDouble() {
+  const data = Buffer.alloc(176);
+  data.write('0005160700020000', 0, 'hex');
+  data.writeUInt16BE(2, 24);
+  // 合成 Finder 元数据和空资源叉。
+  [9, 50, 126, 2, 176, 0].forEach((n, index) => data.writeUInt32BE(n, 26 + index * 4));
+  return data;
+}
+
+test('Safari ZIP 允许同一路径的单份 AppleDouble 元数据，顺序不影响读取', async t => {
+  const dir = await scratch(t), path = join(dir, 'local.zip');
+  for (const entries of [
+    { '书签.html': sample, '__MACOSX/._书签.html': appleDouble() },
+    { '__MACOSX/导出/._书签.html': appleDouble(), '导出/书签.html': sample },
+  ]) {
+    const data = zip(entries);
+    await writeFile(path, data);
+    assert.deepEqual(await readSafari(path), expected);
+    // 模拟缺少 UTF-8 文件名标记，zipfile 对两个路径采用相同的 CP437 解码。
+    for (const [signature, flags] of [['PK\x03\x04', 6], ['PK\x01\x02', 8]]) {
+      for (let at = data.indexOf(signature); at >= 0; at = data.indexOf(signature, at + 4)) {
+        data.writeUInt16LE(data.readUInt16LE(at + flags) & ~0x800, at + flags);
+      }
+    }
+    await writeFile(path, data);
+    assert.deepEqual(await readSafari(path), expected);
+  }
+  assert.deepEqual(await readdir(dir), ['local.zip']);
+});
+
+test('Safari ZIP 拒绝伪装、错配、重复、超限、损坏或混合其他类别的元数据', async t => {
+  const path = join(await scratch(t), 'local.zip');
+  const html = ['导出/书签.html', sample], name = '__MACOSX/导出/._书签.html';
+  const meta = [name, appleDouble()];
+  const wrongVersion = appleDouble(), badOffset = appleDouble();
+  wrongVersion[7] = 1;
+  badOffset.writeUInt32BE(500, 30);
+  for (const entries of [
+    [meta], [html, meta, meta], [html, meta, ['历史记录.json', '{}']],
+    [html, ['__MACOSX/._书签.html', appleDouble()]],
+    [html, ['__MACOSX/导出/._其他.html', appleDouble()]],
+    [html, ['__MACOSX/导出/书签.html', appleDouble()]],
+    [html, [name, sample]], [html, [name, wrongVersion]], [html, [name, badOffset]],
+    [html, [name, Buffer.concat([appleDouble(), Buffer.alloc(65536)])]],
+    [html, [name, appleDouble().subarray(0, 24)]],
+  ]) {
+    await writeFile(path, zip(entries));
+    await assert.rejects(readSafari(path), /Safari ZIP/);
+  }
 });
 
 test('Safari 拒绝混合数据包、重复 HTML、损坏 ZIP 和不安全路径', async t => {

@@ -42,7 +42,7 @@ for (const name of ['app.html','app.mjs','mac.css','native.mjs','packet.mjs','pl
   await copyFile('mac/'+name,'mac-extension/'+name);
 }
 await writeFile('mac-extension/manifest.json',JSON.stringify({
-  ...manifest, name:'书签桥 · Mac',version:'0.4.0',permissions:['bookmarks','storage'],
+  ...manifest, name:'书签桥 · Mac',version:'0.4.1',permissions:['bookmarks','storage'],
   description:'Edge 加密发布，Chrome 预览并仅新增独立批次。不会删除、移动或覆盖已有书签。',
   options_page:'app.html',action:{default_title:'打开 Mac 书签桥'}
 },null,2)+'\n');

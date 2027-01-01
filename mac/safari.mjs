@@ -95,7 +95,8 @@ export function parseSafariHtml(text) {
 }
 
 // 仅传入已打开的只读文件描述符。先核对整个目录再读内容，拒绝其他浏览数据。
-// Apple 的文件名随语言变化，允许一个 HTML 文件，不向磁盘解压任何条目。
+// Apple 的文件名随语言变化，仅允许一个 HTML 及其可选 AppleDouble 元数据。
+// 不将元数据交给 HTML 解析器，不向磁盘解压任何条目。
 const zipReader = String.raw`
 import stat, struct, sys, zipfile
 limit = int(sys.argv[1])
@@ -112,22 +113,48 @@ if not 1 <= entries <= 32 or central_size > 65536:
 with zipfile.ZipFile(src) as archive:
     if len(archive.infolist()) != entries:
         sys.exit(1)
-    html = None
+    html = metadata = None
+    metadata_limit = 65536
     for entry in archive.infolist():
         name = entry.filename
-        if (name != entry.orig_filename or name.startswith('/') or '\\' in name or
-                '..' in name.split('/') or entry.flag_bits & 1):
+        parts = (name[:-1] if entry.is_dir() else name).split('/')
+        if (name != entry.orig_filename or '\\' in name or entry.flag_bits & 1 or
+                any(part in ('', '.', '..') for part in parts)):
             sys.exit(1)
         kind = stat.S_IFMT(entry.external_attr >> 16)
         if entry.is_dir() and not entry.file_size and kind in (0, stat.S_IFDIR):
             continue
-        if (html is not None or not name.lower().endswith(('.html', '.htm')) or
+        if (not name.lower().endswith(('.html', '.htm')) or
                 kind not in (0, stat.S_IFREG) or not 0 < entry.file_size <= limit or
                 entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)):
             sys.exit(1)
-        html = entry
+        if parts[0] == '__MACOSX':
+            if metadata is not None or not 26 <= entry.file_size <= metadata_limit:
+                sys.exit(1)
+            metadata = entry
+        else:
+            if html is not None or parts[-1].startswith('._') or '__MACOSX' in parts:
+                sys.exit(1)
+            html = entry
     if html is None:
         sys.exit(1)
+    if metadata is not None:
+        parent, slash, leaf = html.filename.rpartition('/')
+        if metadata.filename != '__MACOSX/' + parent + slash + '._' + leaf:
+            sys.exit(1)
+        with archive.open(metadata) as stream:
+            raw = stream.read(metadata_limit + 1)
+        if len(raw) != metadata.file_size or raw[:8] != bytes.fromhex('0005160700020000'):
+            sys.exit(1)
+        count = struct.unpack_from('>H', raw, 24)[0]
+        end = 26 + 12 * count
+        if not count or end > len(raw):
+            sys.exit(1)
+        seen = set()
+        for key, start, length in struct.iter_unpack('>III', raw[26:end]):
+            if key in seen or key in (0, 1) or start < end or start + length > len(raw):
+                sys.exit(1)
+            seen.add(key)
     with archive.open(html) as stream:
         data = stream.read(limit + 1)
         if len(data) != html.file_size:
