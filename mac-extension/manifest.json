@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "书签桥 · Mac",
+  "version": "0.4.0",
+  "description": "Edge 加密发布，Chrome 预览并仅新增独立批次。不会删除、移动或覆盖已有书签。",
+  "permissions": [
+    "bookmarks",
+    "storage"
+  ],
+  "options_page": "app.html",
+  "action": {
+    "default_title": "打开 Mac 书签桥"
+  },
+  "background": {
+    "service_worker": "open.js"
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  }
+}

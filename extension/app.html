@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>书签桥 · 隔离测试</title>
+  <link rel="stylesheet" href="app.css">
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+  <header><div class="wrap">
+    <div class="brand">
+      <svg viewBox="0 0 36 36" width="36" height="36" fill="none" aria-hidden="true">
+        <rect width="36" height="36" rx="10" fill="#136455"/>
+        <path d="M10 27V10a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v17l-8-5-8 5Z" stroke="white" stroke-width="2.3" stroke-linejoin="round"/>
+        <path d="M14 15h8m-3-3 3 3-3 3" stroke="#b2f2c8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      书签桥
+    </div>
+    <span>隔离测试版 &nbsp; / &nbsp; 0.3</span>
+  </div></header>
+  <main class="wrap">
+    <div id="notice" role="status" hidden></div>
+    <details id="exchange" hidden>
+      <summary>OneDrive 文件夹</summary>
+      <p id="folderHint"></p>
+      <div id="dropFolder" hidden>从访达将 OneDrive 中的专用文件夹拖到这里</div>
+      <div class="bar">
+        <button class="light" id="selectFolder">选择专用目录</button>
+        <button id="transfer" disabled></button>
+        <button id="packet" class="light" hidden>下载 OneDrive 快照包</button>
+        <button class="link" id="disconnect" hidden>断开</button>
+      </div>
+      <label class="ack" id="newDir" hidden><input id="newDirCheck" type="checkbox">已确认选择的是新的空目录，允许手动发布到这里</label>
+      <label class="ack"><input id="watch" type="checkbox" disabled><span id="watchLabel"></span></label>
+      <div id="folderStatus" role="status" class="meta">未连接。关闭本页后停止检查。</div>
+    </details>
+    <section id="setup" hidden>
+      <h1>这台浏览器负责哪一步？</h1>
+      <p>用两个独立的临时配置模拟从 Edge 到另一款浏览器的单向同步。</p>
+      <div class="roles">
+        <label><input type="radio" name="role" value="source"><span>
+          <strong>发布书签</strong>桌面 Edge<br>创建「书签桥 · 来源测试」和 7 项示例内容。你可以编辑示例，再导出快照。
+        </span></label>
+        <label><input type="radio" name="role" value="target"><span>
+          <strong>接收书签</strong>桌面 Chrome 等<br>创建空的「书签桥 · 接收测试」。每次选择快照后先核对，再确认写入。
+        </span></label>
+      </div>
+      <div class="caution">
+        <strong>请保留日常浏览器的现有设置</strong>
+        测试目录也可能被浏览器或其他扩展同步。请只在新建、未登录、未启用同步和 Floccus 的临时配置中试用。创建后，此配置的角色固定。
+      </div>
+      <label class="ack"><input type="checkbox" id="isolated">我正在使用符合上述条件的临时配置</label>
+      <button id="create" disabled>创建测试目录</button>
+    </section>
+    <section id="source" hidden>
+      <h1>发布书签</h1>
+      <p>仅导出「书签桥 · 来源测试」内的示例。编辑后请刷新预览。</p>
+      <div class="bar">
+        <button id="publish">导出 JSON 快照</button>
+        <button class="light" id="html">下载只读网页</button>
+        <button class="link" id="reload">刷新预览</button>
+      </div>
+      <section class="panel"><h2 id="sourceMeta"></h2><div id="sourceTree"></div></section>
+    </section>
+    <section id="target" hidden>
+      <h1>接收书签</h1>
+      <p>只写入「书签桥 · 接收测试」。冲突项和来源中消失的项目会留在原处。</p>
+      <div class="bar">
+        <button id="choose">选择 JSON 快照</button>
+        <input id="snapshotFile" type="file" accept=".json" hidden>
+        <button id="history" class="light" aria-expanded="false" aria-controls="backups">备份与恢复</button>
+      </div>
+      <p id="binding" class="meta"></p>
+      <section id="backups" class="panel" hidden>
+        <h2>接收目录的写前备份</h2>
+        <p>备份保存在此配置，卸载会丢失。重要版本请下载留存。恢复只会新建独立副本，原目录与同步记录保持不变。</p>
+        <div id="historyList"></div>
+        <button id="openBackup" class="light">从备份文件预览</button>
+        <input id="backupFile" type="file" accept=".json" hidden>
+        <div id="restoreReview" hidden>
+          <h3 id="restoreMeta"></h3>
+          <div id="restoreTree"></div>
+          <button id="restore">确认恢复到新文件夹</button>
+        </div>
+      </section>
+      <section id="review" class="panel" hidden>
+        <h2>变更预览</h2>
+        <div id="version" class="meta"></div>
+        <div id="summary"></div>
+        <div class="tablewrap"><table>
+          <thead><tr><th>操作</th><th>当前目标</th><th>来源内容</th><th>原因</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table></div>
+        <p id="hint"></p>
+        <button id="apply"></button>
+      </section>
+    </section>
+    <footer>单向传递 &nbsp;·&nbsp; 不传播删除 &nbsp;·&nbsp; 仅支持 example.com、example.org、example.net 和 .test 测试网址</footer>
+  </main>
+</body>
+</html>

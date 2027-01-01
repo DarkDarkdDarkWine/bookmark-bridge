@@ -1,0 +1,45 @@
+{
+  "format": "edge-bridge/1",
+  "sourceId": "demo-source",
+  "revision": 3,
+  "nodes": [
+    {
+      "id": "trip",
+      "parentId": null,
+      "title": "旅行计划"
+    },
+    {
+      "id": "north",
+      "parentId": "trip",
+      "title": "北海岸"
+    },
+    {
+      "id": "tide",
+      "parentId": "north",
+      "title": "潮汐表",
+      "url": "https://example.org/tides?port=3#today"
+    },
+    {
+      "id": "map",
+      "parentId": "north",
+      "title": "步道地图（冬季版）",
+      "url": "https://example.com/trail-v2"
+    },
+    {
+      "id": "read",
+      "parentId": null,
+      "title": "稍后阅读"
+    },
+    {
+      "id": "empty",
+      "parentId": "read",
+      "title": "待整理"
+    },
+    {
+      "id": "weather",
+      "parentId": "read",
+      "title": "天气预报",
+      "url": "https://example.net/weather"
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>书签桥 · 只读对比</title>
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="audit.css">
+  <script type="module" src="audit.mjs"></script>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true" fill="none">
+    <rect width="36" height="36" rx="10" fill="#136455"/>
+    <path d="M10 27V10a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v17l-8-5-8 5Z" stroke="white" stroke-width="2.3" stroke-linejoin="round"/>
+    <path d="M14 15h8m-3-3 3 3-3 3" stroke="#b2f2c8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>书签桥</div>
+  <span>只读对比 &nbsp; / &nbsp; 0.2</span>
+</div></header>
+<main class="wrap">
+  <h1>核对两个浏览器的收藏</h1>
+  <p id="guide">分别选取 Edge 和 Chrome 导出的书签 HTML。文件只在本页处理，关闭后清空，不会写入书签。</p>
+  <div id="notice" role="status" hidden></div>
+  <div id="inputs"></div>
+  <div class="bar">
+    <button id="compare" disabled>对比所选目录</button>
+    <button class="light" id="reset">清空页面</button>
+    <span class="meta">所选目录作为起点，按相对路径、标题和完整网址核对。</span>
+  </div>
+  <section id="report" class="panel" hidden>
+    <div class="bar top"><h2>对比结果</h2><button id="saveCounts" class="light">下载统计摘要</button></div>
+    <p class="meta" id="stats"></p>
+    <div class="bar">
+      <select id="direction" aria-label="对比方向"><option>Edge → Chrome</option><option>Chrome → Edge</option></select>
+      <input id="search" type="search" autocomplete="off" placeholder="查找标题、路径或网址" aria-label="查找书签">
+      <label><input id="showURLs" type="checkbox"> 显示完整网址</label>
+    </div>
+    <div id="filters" class="bar"></div>
+    <div id="flags" class="bar"></div>
+    <div id="rules" class="meta"></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>结果</th><th id="left"></th><th id="right"></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <div id="pages" class="bar"><button id="previous" class="light">上一页</button><span id="page" aria-live="polite"></span><button id="next" class="light">下一页</button></div>
+    <small>第二行是可重叠的筛选条件，不与第一行相加。同名目录仅按标题路径对照，候选最多展示三个。统计摘要不含标题、网址或路径。</small>
+  </section>
+  <details>
+    <summary>如何取得文件？</summary>
+    <p>在 Edge 收藏夹管理页的「…」选择「导出收藏夹」。在 Chrome 书签管理器的「⋮」选择「导出书签」。请选择浏览器原生导出的 HTML，保存在仅自己可访问的本地目录。</p>
+    <p>HTML 可能缺少手机或账号目录的独立标记。对比指定文件夹时，可在两侧分别选中相应文件夹。只读扩展还可直接读取本浏览器，再把所选目录下载为只读 JSON 供另一端打开。清单含私人网址，请妥善保管。</p>
+  </details>
+</main>
+</body>
+</html>

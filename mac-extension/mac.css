@@ -1,0 +1,15 @@
+input[type=file]{width:min(100%,360px);height:auto;font:inherit;color:#35584d;margin-bottom:8px}
+input::file-selector-button{padding:9px 15px;border:1px solid #b9d0c5;border-radius:8px;color:#155445;background:#f6fbf8;margin-right:12px;font:inherit;cursor:pointer}
+small{margin-top:6px}
+hr{height:1px;background:#dbe5df;border:0;margin:20px 0}
+#notice{margin-top:20px}
+#sourceSummary{margin:20px 0 0}
+#scanTarget{display:block;margin-top:14px}
+summary{cursor:pointer;font-weight:600}
+#history{margin-top:20px}
+#rows bdi{display:block;overflow-wrap:anywhere}
+#rows small{word-break:break-all}
+#rows tr:not(.create){color:#677a73}
+#rows tr.create td:not(:first-child){color:#183c31}
+#decision{margin-top:18px}
+#summary{margin-top:0}

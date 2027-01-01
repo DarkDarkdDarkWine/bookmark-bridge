@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>书签桥 · Mac</title>
+<link rel="stylesheet" href="app.css"><link rel="stylesheet" href="mac.css">
+<script type="module" src="app.mjs"></script></head>
+<body>
+<header><div class="wrap"><div class="brand"><svg width="27" height="31" fill="none" viewBox="0 0 27 31" aria-hidden="true"><path d="M5 23V2h18v21l-9-6z" fill="#19705c"/><path d="M2 29q12-13 23 0" stroke="#19705c" stroke-width="3"/></svg>书签桥</div><span id="route">Mac 版　0.4</span></div></header>
+<main class="wrap">
+<h1 id="title">正在检查浏览器</h1>
+<p id="intro"></p>
+<div class="panel">
+<label for="key"><strong>本机密钥</strong></label>
+<input type="file" id="key" accept=".key"><small>选择 Mac.key。把它留在个人设备上，切勿放入 OneDrive。</small>
+<div id="source" hidden>
+<hr>
+<button id="scan" class="light">核对 Edge 收藏</button>
+<div id="sourceReady" hidden>
+<p id="sourceSummary"></p>
+<label class="ack"><input type="checkbox" id="sourceCheck">确认发布此配置中的全部支持项。已检查 Floccus 等工具不会把接收目录带回 Edge。</label>
+<button id="publish" disabled>下载加密快照</button>
+<small>按原名将 .bbx 文件保存到 OneDrive 的书签桥专用目录。两端共用这一份快照。</small>
+</div>
+</div>
+<div id="target" hidden>
+<hr>
+<label for="packet"><strong>OneDrive 加密快照</strong></label>
+<input type="file" id="packet" accept=".bbx">
+<button id="scanTarget">检查差异</button>
+</div>
+</div>
+<div id="notice" role="status" hidden></div>
+<section class="panel" id="review" hidden>
+<h2 id="summary"></h2><p id="hint"></p>
+<div class="tablewrap"><table><thead><tr><th>处理</th><th>名称和网址</th><th>Edge 中的位置</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div id="decision">
+<label class="ack"><input id="confirm" type="checkbox">我已核对新增清单，确认其他同步工具不会把此目录传回 Edge。</label>
+<button id="apply" disabled>备份并新增</button>
+</div>
+</section>
+<details id="history" class="panel" hidden>
+<summary>Chrome 写入前备份</summary>
+<p>备份只保存在本机扩展中。卸载前请下载到个人专用目录，避免同步到网盘。</p>
+<div id="backups"></div>
+</details>
+<footer>只在操作时访问书签　·　不修改已有条目　·　不传播删除</footer>
+</main></body></html>

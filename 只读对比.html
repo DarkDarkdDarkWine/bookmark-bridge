@@ -1,0 +1,673 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-IO9QulUV3KXZLDLN7NqsuAUA3bn5HBAth3lRIuCgy+k='; style-src 'sha256-YV5eEfi970/lZGvM+GZ9Fup/X7VK2YUfeXi1S023xBs='; base-uri 'none'; form-action 'none'">
+  <title>书签桥 · 只读对比</title>
+      <style>:root { font: 15px/1.65 system-ui, sans-serif; color: #1b302b; background: #f6f8f6; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+.wrap { width: min(100% - 44px, 1024px); margin-inline: auto; }
+header { background: white; border-bottom: 1px solid #dce4df; }
+header .wrap, .bar, .history-row, .brand { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+header .wrap { height: 76px; justify-content: space-between; color: #586e66; font-size: 13px; }
+.brand { font-size: 21px; font-weight: 700; color: #113930; }
+main { padding-block: clamp(24px, 5vw, 55px); }
+#setup { max-width: 795px; margin: 12px auto; }
+#exchange { margin: 0 0 24px; border: 1px solid #dae3dd; background: white; padding: 14px 20px; border-radius: 12px; }
+#exchange summary { color: #116353; font-weight: 600; cursor: pointer; }
+#exchange p, #exchange .ack { font-size: 14px; margin: 12px 0; }
+#dropFolder { border: 1px dashed #8fb9ab; color: #205f51; text-align: center; background: #f2f8f5; padding: 16px; margin: 14px 0; border-radius: 9px; }
+#dropFolder.over { background: #dcf2e5; outline: 2px solid #136455; }
+h1, h2, h3 { line-height: 1.35; margin: 0 0 10px; }
+h1 { font-size: clamp(25px, 4vw, 33px); letter-spacing: -.02em; }
+h2 { font-size: 20px; }
+h3 { font-size: 16px; overflow-wrap: anywhere; }
+p { margin: 8px 0 22px; color: #52685f; }
+input { accent-color: #136455; width: 17px; height: 17px; margin: 3px 0 0; flex-shrink: 0; }
+label, button { cursor: pointer; }
+.roles { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin: 32px 0 24px; }
+.roles label, .panel { border-radius: 15px; background: white; border: 1px solid #dae3dd; padding: clamp(16px, 3vw, 28px); }
+.roles label, .ack { display: flex; align-items: flex-start; gap: 12px; color: #4b615a; }
+.roles label:has(:checked) { border-color: #0e6b58; box-shadow: inset 0 0 0 1px #0e6b58; background: #f1faf5; }
+strong { display: block; margin-bottom: 5px; }
+.roles strong { font-size: 19px; color: #17392f; }
+.caution, #notice { padding: 16px 20px; border-radius: 10px; font-size: 14px; overflow-wrap: anywhere; }
+.caution { background: #fff5da; color: #755016; }
+.ack { margin: 24px 0 18px; color: #243e36; }
+button { font: inherit; font-weight: 600; padding: 10px 20px; border-radius: 9px; border: 1px solid transparent; background: #116353; color: white; }
+button.light { color: #174f43; background: white; border-color: #c8d6d0; }
+button.link { color: #116353; background: transparent; padding-inline: 8px; }
+button:hover:enabled { filter: brightness(.9); }
+button.link:hover { text-decoration: underline; }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid #48a38e; outline-offset: 4px; }
+#notice { color: #185c4b; background: #e0f3e9; margin-bottom: 24px; }
+#notice.error { background: #fce9e2; color: #993918; }
+.meta, small, footer { font-size: 13px; color: #5d706a; overflow-wrap: anywhere; }
+footer { text-align: center; margin-top: 48px; }
+.panel { margin-top: 26px; }
+.tree { list-style: none; padding-left: 0; margin: 12px 0; }
+.tree .tree { margin: 0 0 0 8px; padding-left: 20px; border-left: 1px solid #dbe7e0; }
+.tree li { padding: 5px 0 0; overflow-wrap: anywhere; }
+.tree strong { margin: 0; color: #155a4c; }
+small { display: block; }
+.history-row { border-top: 1px solid #e4ebe6; padding-block: 10px; }
+.history-row span { flex: 1 1 210px; }
+.history-row button { padding: 5px 10px; font-size: 14px; }
+#openBackup, #restore, #restoreReview { margin-top: 20px; }
+#summary { display: flex; flex-wrap: wrap; gap: 10px 20px; margin-block: 18px; font-weight: 600; }
+.tablewrap { overflow: auto; }
+.tablewrap:has(tbody tr:nth-child(11)) { max-height: 60vh; }
+table { border-collapse: collapse; text-align: left; font-size: 14px; width: 100%; min-width: 625px; table-layout: fixed; }
+th, td { padding: 12px; overflow-wrap: anywhere; vertical-align: top; border-bottom: 1px solid #e4ebe6; }
+th { background: #f1f5f2; position: sticky; top: 0; z-index: 1; }
+th:first-child { width: 88px; }
+th:last-child { width: 23%; }
+td:first-child { font-weight: 600; }
+.create { color: #0c6c50; }
+.update { color: #275d9b; }
+.conflict { color: #aa421c; }
+.missing, .keep { color: #65716f; }
+#hint { margin: 20px 0 14px; font-size: 14px; }
+@media(max-width: 630px) {
+  .roles { grid-template-columns: 1fr; }
+  .wrap { width: calc(100% - 28px); }
+  .bar { gap: 8px; }
+  button { padding: 9px 12px; }
+}
+
+main.wrap { padding-top: 34px; }
+#inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin: 20px 0; }
+#inputs .panel { min-width: 0; margin: 0; padding: 22px; }
+#inputs .bar, #filters { gap: 8px; }
+#inputs select { width: 100%; margin: 16px 0 0; }
+#inputs small { margin-top: 10px; }
+select,input[type=search] { background: white; border: 1px solid #bacdc5; border-radius: 7px; padding: 9px 10px; color: #193e33; font: inherit; height: auto; width: auto; max-width: 100%; }
+input[type=search] { flex: 1 1 210px; margin: 0; }
+button { font-size: 14px; padding: 8px 14px; }
+label { display: flex; gap: 7px; align-items: center; font-size: 14px; }
+#inputs p, #stats { margin: 7px 0 14px; }
+#filters { margin: 18px 0 9px; }
+#filters button, #flags button { padding: 5px 10px; font-size: 13px; }
+#rules { margin: 10px 0; }
+.top { justify-content: space-between; }
+.top h2 { margin: 0; }
+th:first-child { width: 16%; }
+th:last-child { width: 42%; }
+td small { margin-top: 2px; }
+td div + div { margin-top: 10px; }
+#pages { margin: 14px 0; justify-content: flex-end; font-size: 14px; }
+details { margin: 30px 0; color: #426356; }
+summary { cursor: pointer; }
+@media(max-width: 690px) { #inputs { grid-template-columns: 1fr; } }
+</style><script type="module">// 用标题路径查找跨浏览器候选。源内重复必须在同一个实际文件夹中统计。
+const exactKey = n => JSON.stringify([n.path, n.title, n.url]);
+const titleKey = n => JSON.stringify([n.path, n.title]);
+
+function supported(url) {
+  try {
+    const parsed = new URL(url);
+    return (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
+function scan(tree) {
+  const stats = { bookmarks: 0, folders: 0, emptyFolders: 0, duplicateGroups: 0, duplicateExtras: 0,
+    unsupported: 0, sameNameFolders: 0, ambiguousBookmarks: 0 };
+  const ancestors = new Set();
+  const books = [];
+  const urls = new Map();
+  function visit(nodes, path, display, ambiguous) {
+    if (!Array.isArray(nodes) || ancestors.has(nodes) || path.length > 80) {
+      throw new TypeError('书签目录无效或存在循环。');
+    }
+    ancestors.add(nodes);
+    const names = new Map(), ordinals = new Map(), copies = new Map();
+    for (const node of nodes) {
+      if (!node || typeof node !== 'object' || Array.isArray(node) || typeof node.title !== 'string') {
+        throw new TypeError('书签节点或标题无效。');
+      }
+      if (Array.isArray(node.children)) names.set(node.title, (names.get(node.title) ?? 0) + 1);
+    }
+    for (const n of names.values()) if (n > 1) stats.sameNameFolders++;
+    for (const { title, url, children } of nodes) {
+      if (url === undefined && Array.isArray(children)) {
+        stats.folders++;
+        if (!children.length) stats.emptyFolders++;
+        const seq = (ordinals.get(title) ?? 0) + 1;
+        ordinals.set(title, seq);
+        const siblings = names.get(title);
+        const label = siblings > 1 ? title + ' 〔' + seq + '/' + siblings + '〕' : title;
+        visit(children, [...path, title], [...display, label], ambiguous || siblings > 1);
+        continue;
+      }
+      if (typeof url !== 'string' || children !== undefined) throw new TypeError('书签网址或文件夹结构无效。');
+      stats.bookmarks++;
+      const book = { path, title, url: supported(url) ? url : '' };
+      if (ambiguous) { book.display = display; stats.ambiguousBookmarks++; }
+      books.push(book);
+      if (!book.url) { stats.unsupported++; continue; }
+      urls.set(url, (urls.get(url) ?? 0) + 1);
+      const key = exactKey(book);
+      const group = copies.get(key) ?? [];
+      group.push(book);
+      copies.set(key, group);
+    }
+    for (const group of copies.values()) {
+      if (group.length < 2) continue;
+      stats.duplicateGroups++;
+      stats.duplicateExtras += group.length - 1;
+      for (const book of group) book.copies = group.length;
+    }
+    ancestors.delete(nodes);
+  }
+  visit(tree, [], [], false);
+  return { stats, books, urls };
+}
+
+function addCandidate(index, key, book) {
+  if (!index.has(key)) index.set(key, []);
+  const group = index.get(key);
+  if (group.length < 3) group.push(book);
+}
+
+function compare(source, target) {
+  const a = scan(source), b = scan(target);
+  const exact = new Map(), byTitle = new Map(), byUrl = new Map();
+  for (const book of b.books) {
+    if (!book.url) continue;
+    const key = exactKey(book);
+    const match = exact.get(key) ?? { count: 0, candidates: [] };
+    match.count++;
+    exact.set(key, match);
+    // 各个实际目录各取一个代表，最多展示三个。
+    if (match.count === 1 || book.display && !match.candidates.some(c => c.display === book.display)) {
+      if (match.candidates.length < 3) match.candidates.push(book);
+      addCandidate(byTitle, titleKey(book), book);
+      addCandidate(byUrl, book.url, book);
+    }
+  }
+
+  const rows = a.books.map(book => {
+    let kind = 'new', matches = [];
+    const match = exact.get(exactKey(book));
+    if (!book.url) {
+      kind = 'unsupported';
+    } else if (match) {
+      kind = match.count-- > 0 ? 'same' : 'extra';
+      matches = match.candidates;
+    } else if (byTitle.has(titleKey(book))) {
+      kind = 'changed';
+      matches = byTitle.get(titleKey(book));
+    } else if (byUrl.has(book.url)) {
+      kind = 'elsewhere';
+      matches = byUrl.get(book.url);
+    }
+    const ambiguous = !!book.display || matches.some(n => n.display);
+    const single = kind === 'new' && !ambiguous && a.urls.get(book.url) === 1;
+    return { ...book, kind, matches, ambiguous, single };
+  });
+  return { rows, source: a.stats, target: b.stats };
+}
+
+
+
+const AUDIT = 'bookmark-bridge/read-only/1';
+const MAX_FILE_SIZE = 64 * 1024 * 1024;
+const labels = { 'bookmarks-bar': '书签栏', other: '其他书签', mobile: '移动书签' };
+
+// 只投影结构、标题和可对比的网址。丢弃浏览器 ID、时间、历史和账号字段。
+function cleanTree(nodes) {
+  let count = 0;
+  function visit(items, depth) {
+    if (!Array.isArray(items) || depth > 80) throw new Error('目录无效或超过 80 层。');
+    return items.map(n => {
+      if (++count > 100000) throw new Error('单份书签超过 10 万项。');
+      if (typeof n?.title !== 'string') throw new Error('书签标题缺失。');
+      const { title, url, children } = n;
+      if (typeof url === 'string' && children === undefined) {
+        return { title, url: supported(url) ? url : '' };
+      }
+      if (url === undefined && Array.isArray(children)) {
+        return { title, children: visit(children, depth + 1) };
+      }
+      throw new Error('书签格式错误，请重新导出。');
+    });
+  }
+  return visit(nodes, 0);
+}
+
+function readCurrent(roots) {
+  if (!Array.isArray(roots) || roots.length !== 1 || !Array.isArray(roots[0].children)) {
+    throw new Error('浏览器未返回完整的书签树。');
+  }
+  const all = roots[0].children;
+  return cleanTree(all.map((r, i) => {
+    const base = Object.hasOwn(labels, r.folderType) ? labels[r.folderType] : r.title;
+    // Chrome 可能同时显示本机和账号两棵目录，保留边界，不静默混合。
+    const twins = all.filter(x => x.folderType === r.folderType);
+    if (twins.length === 1 || !r.folderType) return { ...r, title: base };
+    const location = r.syncing === true ? '账号' : r.syncing === false ? '本地' : '未知';
+    return { ...r, title: base + '（' + location + ' ' + (i + 1) + '）' };
+  }));
+}
+
+function snapshot(tree, side) {
+  if (!['edge', 'chrome'].includes(side)) throw new Error('来源无效。');
+  return { format: AUDIT, side, tree: cleanTree(tree) };
+}
+
+function readAudit(value, side) {
+  if (value?.format !== AUDIT || value.side !== side) {
+    throw new Error('方向或文件类型不符。请选择对应浏览器的只读清单或书签 HTML。');
+  }
+  return cleanTree(value.tree);
+}
+
+function folders(tree) {
+  const list = [{ name: '全部目录', items: tree }];
+  function walk(nodes, path) {
+    for (const n of nodes) {
+      if (!n.children) continue;
+      const next = [...path, n.title || '（未命名）'];
+      list.push({ name: next.join(' / '), items: n.children });
+      walk(n.children, next);
+    }
+  }
+  walk(tree, []);
+  return list;
+}
+
+const kinds = {
+  new: '未见匹配', same: '完全匹配', elsewhere: '同址异名或异位',
+  changed: '同名异址', extra: '来源多出份数', unsupported: '跳过',
+};
+
+const signals = {
+  single: '优先核对', ambiguous: '同名目录待核对', copies: '同一目录内重复',
+};
+
+function flagged(report) {
+  return Object.fromEntries(Object.keys(signals).map(k =>
+    [k, report.rows.filter(row => row[k]).length]));
+}
+
+function counts(report) {
+  const summary = Object.fromEntries(Object.keys(kinds).map(k => [k, 0]));
+  for (const row of report.rows) summary[row.kind]++;
+  return summary;
+}
+
+// 报告仅含数量，不含目录、标题、网址或文件名。
+function summary(report, reverse) {
+  return {
+    format: 'bookmark-bridge/summary/1',
+    edge: report.source, chrome: report.target,
+    edgeToChrome: counts(report), chromeToEdge: counts(reverse),
+    edgeReview: flagged(report), chromeReview: flagged(reverse),
+  };
+}
+
+// 只解析 Chrome / Edge 导出的书签语法，不创建外来文档，不加载图标，不解析相对链接。
+const entities = new Map([
+  ['amp', '&'], ['lt', '<'], ['gt', '>'], ['quot', '"'], ['apos', "'"], ['nbsp', '\u00a0'],
+]);
+
+function decode(text) {
+  return text.replace(/&(#(?:x[\da-f]+|\d+)|[a-z][\da-z]*);/gi, (original, name) => {
+    if (name[0] !== '#') return entities.get(name) ?? entities.get(name.toLowerCase()) ?? original;
+    const code = Number(name.slice(1).replace(/^x/i, '0x'));
+    if (!code || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+      throw new Error('书签 HTML 含无效字符编码。');
+    }
+    return String.fromCodePoint(code);
+  });
+}
+
+function invalid() {
+  throw new Error('无法识别完整的书签目录。请选择 Edge 或 Chrome 直接导出的书签 HTML。');
+}
+
+// 严格区分 HREF 和其他属性。ICON、时间戳等均忽略。
+function attributes(text) {
+  const attrs = new Map();
+  const pattern = /\s+([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+))/y;
+  let offset = 0;
+  while (offset < text.length) {
+    pattern.lastIndex = offset;
+    const match = pattern.exec(text);
+    if (!match) invalid();
+    const name = match[1].toLowerCase();
+    if (attrs.has(name)) invalid();
+    attrs.set(name, match[2] ?? match[3] ?? match[4]);
+    offset = pattern.lastIndex;
+  }
+  return attrs;
+}
+
+function parseBookmarkHtml(text) {
+  if (typeof text !== 'string' || text.includes('\0')) invalid();
+  let offset = 0;
+  let toolbar;
+
+  // 所有匹配从游标开始。遇到未知标签或半截文件就停止，避免悄悄漏掉一批书签。
+  function take(pattern) {
+    pattern.lastIndex = offset;
+    const match = pattern.exec(text);
+    if (match) offset = pattern.lastIndex;
+    return match;
+  }
+
+  if (!take(/\s*<!doctype\s+NETSCAPE-Bookmark-file-1\s*>\s*/iy)) invalid();
+  while (take(/(?:<!--[\s\S]*?-->|<meta\s+[^<>]*>|<title>[^<]*<\/title>|<h1>[^<]*<\/h1>)\s*/iy)) {
+    // 文件头中的本地化标题、注释与编码声明不属于书签目录。
+  }
+
+  function readList(depth) {
+    if (depth > 256 || !take(/<dl>\s*(?:<p>\s*)?/iy)) invalid();
+    const children = [];
+    while (!take(/<\/dl>\s*(?:<p>\s*)?/iy)) {
+      const entry = take(/<dt>\s*<(a|h3)\b([^<>]*)>([^<]*)<\/\1>\s*/iy);
+      if (!entry) invalid();
+      const attrs = attributes(entry[2].trimEnd());
+      const title = decode(entry[3]);
+      if (entry[1].toLowerCase() === 'a') {
+        const href = attrs.get('href');
+        if (!href?.trim()) invalid();
+        children.push({ title, url: decode(href) });
+      } else {
+        const nested = readList(depth + 1);
+        if (depth === 0 && attrs.get('personal_toolbar_folder')?.toLowerCase() === 'true') {
+          if (toolbar) invalid();
+          toolbar = { title: '书签栏', children: nested };
+        } else {
+          children.push({ title, children: nested });
+        }
+      }
+    }
+    return children;
+  }
+
+  const other = readList(0);
+  if (offset !== text.length || (!toolbar && !other.length)) invalid();
+  const roots = toolbar ? [toolbar] : [];
+  if (other.length) roots.push({ title: '其他书签', children: other });
+  return roots;
+}
+
+
+
+
+
+const $ = id => document.getElementById(id);
+const state = {};
+const sides = { edge: 'Edge', chrome: 'Chrome' };
+const live = location.protocol === 'chrome-extension:' && typeof chrome.bookmarks?.getTree === 'function';
+const localSide = navigator.userAgent.includes('Edg/') ? 'edge' : 'chrome';
+let reports = null;
+let active = 'all';
+let offset = 0;
+const limit = 50;
+
+function tag(name, text, className) {
+  const element = document.createElement(name);
+  if (text !== undefined) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+
+function message(text = '') {
+  $('notice').hidden = !text;
+  $('notice').textContent = text;
+  $('notice').className = 'error';
+}
+
+function clearReport() {
+  reports = null;
+  $('report').hidden = true;
+  $('showURLs').checked = false;
+  $('direction').selectedIndex = 0;
+  $('search').value = '';
+  $('rows').replaceChildren();
+  $('stats').textContent = '';
+  $('compare').disabled = !(state.edge?.list && state.chrome?.list);
+  message();
+}
+
+function saveFile(name, object) {
+  const blob = new Blob([JSON.stringify(object)], { type: 'application/json' });
+  if (blob.size > MAX_FILE_SIZE) return message('文件太大，请选择较小的子目录。');
+  const url = URL.createObjectURL(blob);
+  const a = tag('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+function inputPanel(side, name) {
+  const panel = tag('section', undefined, 'panel');
+  const bar = tag('div', undefined, 'bar');
+  const file = tag('input');
+  file.type = 'file';
+  file.accept = '.html,.htm,.json';
+  file.id = side + 'File';
+  file.hidden = true;
+  const select = tag('select');
+  select.id = side + 'Folder';
+  select.setAttribute('aria-label', name + ' 对比起点');
+  const note = tag('small');
+  const choose = tag('button', '选择文件', 'light');
+  const read = tag('button', '读取本浏览器');
+  read.id = side + 'Read';
+  read.hidden = !live || side !== localSide;
+  const download = tag('button', '下载所选目录的只读清单', 'link');
+  download.id = side + 'Download';
+  const view = state[side] = { list: null, current: null };
+  let serial = 0;
+
+  function clear() {
+    serial++;
+    note.textContent = '可选原生书签 HTML 或书签桥只读 JSON';
+    view.list = view.current = null;
+    select.replaceChildren();
+    select.hidden = download.hidden = true;
+    file.value = '';
+    clearReport();
+  }
+  view.clear = clear;
+  select.onchange = () => {
+    view.current = view.list[select.selectedIndex].items;
+    const stats = compare(view.current, []).source;
+    note.textContent = stats.bookmarks + ' 条书签 · ' + stats.folders + ' 个文件夹 · ' +
+      stats.emptyFolders + ' 个空目录 · 重复候选 ' + stats.duplicateGroups + ' 组';
+    clearReport();
+  };
+
+  async function load(getTree, browser) {
+    clear();
+    const request = serial;
+    try {
+      const data = await getTree();
+      if (serial !== request) return;
+      view.list = folders(data);
+      const seen = new Map();
+      const options = document.createDocumentFragment();
+      for (const item of view.list) {
+        const seq = (seen.get(item.name) ?? 0) + 1;
+        seen.set(item.name, seq);
+        options.append(tag('option', item.name + (seq > 1 ? ' 〔' + seq + '〕' : '')));
+      }
+      select.append(options);
+      select.hidden = false;
+      download.hidden = !browser;
+      select.onchange();
+    } catch (error) {
+      if (serial !== request) return;
+      clear();
+      message(name + ' 读取失败。' + error.message);
+    }
+  }
+  read.onclick = () => load(async () => readCurrent(await chrome.bookmarks.getTree()), true);
+  view.loadSnapshot = packet => load(() => readAudit(packet, side), false);
+  choose.onclick = () => file.click();
+  file.onchange = () => {
+    const input = file.files[0];
+    if (!input) return;
+    load(async () => {
+      if (input.size > MAX_FILE_SIZE) throw new Error('文件超过 64 MiB。');
+      const text = await input.text();
+      if (/^\s*</.test(text)) return cleanTree(parseBookmarkHtml(text));
+      let parsed;
+      try { parsed = JSON.parse(text); } catch { throw new Error('请提供完整的书签 HTML 或只读 JSON。'); }
+      return readAudit(parsed, side);
+    }, false);
+  };
+  download.onclick = () => saveFile(side + '-read-only.json', snapshot(view.current, side));
+  clear();
+  bar.append(read, choose, file);
+  panel.append(tag('h2', name), bar, select, note, download);
+  $('inputs').append(panel);
+}
+
+function cell(books) {
+  const td = tag('td');
+  if (!books.length) td.textContent = '—';
+  for (const b of books) {
+    const line = tag('div', b.title || '（未命名）');
+    line.append(tag('small', b.path.length ? (b.display ?? b.path).join(' / ') : '所选目录根部'));
+    if (b.copies) line.append(tag('small', '同一文件夹有 ' + b.copies + ' 份', 'conflict'));
+    if (b.display) line.append(tag('small', '存在同名并列目录', 'update'));
+    if ($('showURLs').checked && b.url) line.append(tag('small', b.url));
+    td.append(line);
+  }
+  return td;
+}
+
+function render() {
+  if (!reports) return;
+  const reverse = $('direction').selectedIndex;
+  const report = reports[reverse];
+  const totals = { ...counts(report), ...flagged(report) };
+  const info = report.source;
+  $('stats').textContent = '此方向共 ' + info.bookmarks + ' 条，同一实际目录内重复 ' + info.duplicateGroups +
+    ' 组，多出 ' + info.duplicateExtras + ' 份。同名并列文件夹 ' + info.sameNameFolders + ' 组。';
+  $('filters').replaceChildren();
+  $('flags').replaceChildren();
+  for (const [k, name] of Object.entries({ all: '全部', ...kinds, ...signals })) {
+    const button = tag('button', name + ' ' + (totals[k] ?? info.bookmarks), active === k ? '' : 'light');
+    button.dataset.kind = k;
+    button.setAttribute('aria-pressed', String(k === active));
+    button.onclick = () => { active = k; offset = 0; render(); };
+    $(k in signals ? 'flags' : 'filters').append(button);
+  }
+  $('left').textContent = reverse ? 'Chrome' : 'Edge';
+  $('right').textContent = reverse ? 'Edge 候选' : 'Chrome 候选';
+  $('rules').textContent = ({
+    all: '未见匹配不代表可以直接写入。被跳过的网址不参与匹配。',
+    new: '对侧没有同路径同名或同网址的候选，仍可能存在来源内部重复。',
+    same: '路径、标题、完整网址逐项相同，按两侧实际份数配对。',
+    elsewhere: '网址相同，标题或所在目录不同。可能是有意多处收藏。',
+    changed: '路径和标题一致，网址不同。需人工核对。',
+    extra: '完全相同的书签在这一侧份数更多，仅作提示。',
+    unsupported: '只比较 HTTP(S) 网址，跳过格式无效或带用户名、密码的地址。',
+    single: '对侧未见匹配、网址在本侧仅出现一次，且本侧路径无同名并列文件夹。仅供优先核对。',
+    ambiguous: '当前项目或候选所在路径有同名并列文件夹。序号仅用于区分位置，不能据此认领。',
+    copies: '这里列出同一实际文件夹中标题和完整网址相同的所有副本，含每组第一条。不会删除。',
+  })[active];
+  const query = $('search').value.trim().toLocaleLowerCase();
+  const visible = report.rows.filter(row => (active === 'all' || row.kind === active || (active in signals && row[active])) &&
+    (!query || [...row.path, row.title, row.url].some(s => s.toLocaleLowerCase().includes(query))));
+  $('rows').replaceChildren(...visible.slice(offset, offset + limit).map(row => {
+    const tr = tag('tr');
+    tr.append(tag('td', kinds[row.kind]), cell([row]), cell(row.matches));
+    return tr;
+  }));
+  $('page').textContent = visible.length ? (offset + 1) + '–' + Math.min(offset + limit, visible.length) +
+    ' / ' + visible.length : '无符合条件的书签';
+  $('previous').disabled = !offset;
+  $('next').disabled = offset + limit >= visible.length;
+  document.querySelector('.tablewrap').scrollTop = 0;
+}
+
+if (live) $('guide').textContent = '点击后读取此浏览器的书签，或选择本地文件。可把所选目录下载为只读清单，交给另一端对比。清单包含标题和网址，请勿公开分享。';
+for (const [side, name] of Object.entries(sides)) inputPanel(side, name);
+$('reset').onclick = () => { state.edge.clear(); state.chrome.clear(); };
+$('compare').onclick = () => {
+  clearReport();
+  const a = state.edge.current, b = state.chrome.current;
+  reports = [compare(a, b), compare(b, a)];
+  active = 'all';
+  offset = 0;
+  $('report').hidden = false;
+  render();
+};
+$('direction').onchange = () => { active = 'all'; offset = 0; render(); };
+$('search').oninput = () => { offset = 0; render(); };
+$('showURLs').onchange = render;
+$('previous').onclick = () => { offset -= limit; render(); };
+$('next').onclick = () => { offset += limit; render(); };
+$('saveCounts').onclick = () => saveFile('bookmark-summary.json', summary(...reports));
+
+// 仅本机报告可内嵌已投影的两份数据，普通离线页和扩展无此节点。
+const localReport = $('localReport');
+if (localReport) {
+  const saved = JSON.parse(localReport.textContent);
+  localReport.remove();
+  $('guide').textContent = '本机只读报告 · ' + saved.date + '。包含两端导出的私人收藏，不要分享此文件。';
+  await Promise.all([state.edge.loadSnapshot(saved.edge), state.chrome.loadSnapshot(saved.chrome)]);
+  if (!$('compare').disabled) $('compare').click();
+}
+</script>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true" fill="none">
+    <rect width="36" height="36" rx="10" fill="#136455"/>
+    <path d="M10 27V10a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v17l-8-5-8 5Z" stroke="white" stroke-width="2.3" stroke-linejoin="round"/>
+    <path d="M14 15h8m-3-3 3 3-3 3" stroke="#b2f2c8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>书签桥</div>
+  <span>只读对比 &nbsp; / &nbsp; 0.2</span>
+</div></header>
+<main class="wrap">
+  <h1>核对两个浏览器的收藏</h1>
+  <p id="guide">分别选取 Edge 和 Chrome 导出的书签 HTML。文件只在本页处理，关闭后清空，不会写入书签。</p>
+  <div id="notice" role="status" hidden></div>
+  <div id="inputs"></div>
+  <div class="bar">
+    <button id="compare" disabled>对比所选目录</button>
+    <button class="light" id="reset">清空页面</button>
+    <span class="meta">所选目录作为起点，按相对路径、标题和完整网址核对。</span>
+  </div>
+  <section id="report" class="panel" hidden>
+    <div class="bar top"><h2>对比结果</h2><button id="saveCounts" class="light">下载统计摘要</button></div>
+    <p class="meta" id="stats"></p>
+    <div class="bar">
+      <select id="direction" aria-label="对比方向"><option>Edge → Chrome</option><option>Chrome → Edge</option></select>
+      <input id="search" type="search" autocomplete="off" placeholder="查找标题、路径或网址" aria-label="查找书签">
+      <label><input id="showURLs" type="checkbox"> 显示完整网址</label>
+    </div>
+    <div id="filters" class="bar"></div>
+    <div id="flags" class="bar"></div>
+    <div id="rules" class="meta"></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>结果</th><th id="left"></th><th id="right"></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <div id="pages" class="bar"><button id="previous" class="light">上一页</button><span id="page" aria-live="polite"></span><button id="next" class="light">下一页</button></div>
+    <small>第二行是可重叠的筛选条件，不与第一行相加。同名目录仅按标题路径对照，候选最多展示三个。统计摘要不含标题、网址或路径。</small>
+  </section>
+  <details>
+    <summary>如何取得文件？</summary>
+    <p>在 Edge 收藏夹管理页的「…」选择「导出收藏夹」。在 Chrome 书签管理器的「⋮」选择「导出书签」。请选择浏览器原生导出的 HTML，保存在仅自己可访问的本地目录。</p>
+    <p>HTML 可能缺少手机或账号目录的独立标记。对比指定文件夹时，可在两侧分别选中相应文件夹。只读扩展还可直接读取本浏览器，再把所选目录下载为只读 JSON 供另一端打开。清单含私人网址，请妥善保管。</p>
+  </details>
+</main>
+</body>
+</html>
