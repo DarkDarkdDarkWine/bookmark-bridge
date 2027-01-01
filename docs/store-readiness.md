@@ -1,6 +1,6 @@
 # Chrome 与 Edge 商店发布评估
 
-**v0.11.0 已通过 GitHub 发布。Google Drive 直连版仍在开发，两个商店均未送审。** Chrome 的商店开发者注册尚未完成。Edge 已通过离线占位草稿保留扩展 ID，上线前需换成通过验收的联网包。
+**v0.11.0 已通过 GitHub 发布。直连版尚未送审。** Chrome 的商店开发者注册尚未完成。Edge 草稿已上传联网候选包 1.0.0，包处理状态为 Complete。公开介绍与素材已保存，仍需完成正式账号验收和隐私声明。商店只有收到提交后才会启动审核。
 
 Google 正式项目已创建，仅申请 `drive.appdata`。授权页所用域名已通过 DNS 所有权验证。**这一步只确认域名归属，Google 品牌认证仍待确认。** 下列联网测试结果来自隔离测试项目。
 
@@ -59,6 +59,8 @@ node tools/build-site.mjs
 | `/` | 产品介绍、功能截图、商店状态和公开支持 |
 | `/privacy` | Google 授权页使用的合并政策，可分别定位两端 |
 | `/chrome-privacy`、`/edge-privacy` | 各商店使用的独立政策，分别来自 [Chrome 稿](submission/chrome-privacy.md)和 [Edge 稿](submission/edge-privacy.md) |
+
+若官网与授权服务同域，在 `.store-local/edge-release.json` 中配好正式的 `brokerOrigin`、`itemId` 和商店 `publicKey` 后，运行 `node tools/check-public-site.mjs`。它会比对全部公开资源，并发送一次合成的取消回调，核对重定向指向该商店 ID、禁止缓存和禁止发送来源。只访问配置中的公开站点，不跟随回调、不登录、不读取用户 Drive。退出码 0 且结果为 `{"assets":10,"contentMatches":true,"cancelCallback":true}` 表示当前 10 个静态文件及取消回调通过。正式令牌兑换、刷新仍需用授权账号实测。
 
 ## 送审前验收
 

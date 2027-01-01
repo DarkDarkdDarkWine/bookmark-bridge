@@ -4,6 +4,9 @@ import {mkdtemp, readdir, readFile, rm, writeFile, link, unlink} from 'node:fs/p
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {buildSite} from '../tools/build-site.mjs';
+import {checkSite} from '../tools/check-public-site.mjs';
+import {extensionId} from '../build-store.mjs';
+import {generateKeyPairSync} from 'node:crypto';
 
 const root = resolve(import.meta.dirname, '..');
 const publicFiles = [
@@ -89,4 +92,36 @@ test('拒绝把包含本机资料或外部文件链接的目录当作网站目�
   await link(outside,join(dir,'index.html'));
   await assert.rejects(buildSite(dir),/其他文件或链接/);
   assert.equal(await readFile(outside,'utf8'),'untouched');
+});
+
+test('网站验收只读公开文件和取消回调，拒绝不一致的资源、目标与缓存策略',async t=>{
+  const folder=await buildSite(await output(t));
+  const publicKey=generateKeyPairSync('rsa',{modulusLength:2048}).publicKey
+    .export({type:'spki',format:'der'}).toString('base64');
+  const cfg={brokerOrigin:'https://app.example.com', publicKey, itemId:extensionId(publicKey)};
+  let mode='ok',calls=0;
+  const send=async (url,opts)=>{
+    ++calls;
+    const u=new URL(url);
+    assert.equal(u.origin,cfg.brokerOrigin);
+    assert.equal(opts.credentials,'omit');
+    assert.equal(opts.redirect,'manual');
+    assert(!opts.headers&&!opts.body);
+    if(u.pathname==='/oauth/callback'){
+      assert.equal(u.searchParams.get('error'),'access_denied');
+      assert.match(u.searchParams.get('state'),/^[\w-]{43}$/);
+      const id=mode==='id'?'bad':cfg.itemId;
+      return new Response(null,{status:302,headers:{
+        Location:'https://'+id+'.chromiumapp.org/done'+u.search,
+        'Cache-Control':mode==='cache'?'public':'no-store','Referrer-Policy':'no-referrer'
+      }});
+    }
+    const name=u.pathname==='/'?'index.html':u.pathname.slice(1)+(u.pathname.includes('.')?'':'.html');
+    assert(publicFiles.includes(name));
+    return new Response(mode==='content'&&name==='privacy.html'?'old':await readFile(join(folder,name)));
+  };
+  await assert.rejects(checkSite({...cfg,itemId:'invalid'},send),/公钥/);
+  assert.equal(calls,0);
+  assert.deepEqual(await checkSite(cfg,send),{assets:publicFiles.length,contentMatches:true,cancelCallback:true});
+  for(mode of ['id','cache','content'])await assert.rejects(checkSite(cfg,send),/网站内容|取消回调/);
 });

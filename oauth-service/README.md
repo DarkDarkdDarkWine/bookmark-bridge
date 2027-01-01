@@ -40,6 +40,16 @@ node --test tests/oauth-service.test.mjs
 
 在 `oauth-service/` 中将 `wrangler.toml.example` 复制为 `wrangler.toml`，替换示例值，检查域名、路由和账号。用 Wrangler 执行本地打包检查。
 
+若要让官网和授权服务共用一个域名，先从仓库根目录执行 `node tools/build-site.mjs`，再将以下配置追加到 `oauth-service/wrangler.toml`。目录相对于配置文件，切勿把整个 `.store-local` 发布到公网。授权路由由 Worker 处理，网页由静态托管提供。部署后按[官网检查](../docs/store-readiness.md#官网生成与检查)核对。
+
+```toml
+[assets]
+directory = "../.store-local/site"
+run_worker_first = ["/oauth/*", "/exchange", "/refresh"]
+html_handling = "auto-trailing-slash"
+not_found_handling = "none"
+```
+
 ```sh
 npx wrangler deploy --dry-run
 ```
