@@ -1,3 +1,5 @@
+import {collect,project,previewBinding,activate,stopBinding,reviewBatch,beforeFiles} from './native.mjs';
+import {selfCheck} from './native-check.mjs';
 import {check,digest,importKey,plan,materialize,encrypt,decrypt,seedName} from './engine.mjs';
 import {readPair,createDrive} from './gdrive.mjs';
 import {parseBookmarkHtml} from './audit-html.mjs';
@@ -29,9 +31,10 @@ async function view(s) {
   const pending=pendingCount(s.data);
   return {setup:false,locked:false,demo:!!s.demo,sandbox:s.sandbox===true,revision,tree,recent,updatedAt,
     backupCount:Object.keys(s.data.files).length,conflicts:issues.length+disputes.length,issues,trash,disputes,
-    cloud:s.demo?'saved':pending?'pending':s.data.error?'offline':'saved',
+    cloud:s.demo?'saved':s.native?.error?'attention':pending?'pending':s.data.error?'offline':'saved',
     message:s.demo?'示例只保存在当前浏览器，不会上传。':s.data.error||(pending?'有 '+pending+' 条加密记录在本机等待上传。':''),
-    lastSuccess:s.data.lastSuccess};
+    native:!!s.native,nativeError:s.native?.error||'',nativeReview:!!s.native?.review,
+    nativeBackup:!!(s.native?.backup||s.previousNative),lastSuccess:s.data.lastSuccess};
 }
 export async function getState() {return view(await readStore());}
 export async function preview(input) {
@@ -56,26 +59,79 @@ export async function add(input) {
   if(!next.demo)void sync().catch(()=>{});
   return next;
 }
-export function sync({background=false}={}) {
-  return exclusive(async()=>{
-    const s=await readStore();
-    if(!isReady(s)||s.demo)return view(s);
-    if(background&&Date.now()-s.data.lastSuccess<45000&&!pendingCount(s.data))return view(s);
+const bookmarks=()=>globalThis.chrome?.bookmarks;
+function nativeFailure(s,e) {
+  // 不把浏览器抛出的含私密网址的英文异常写进状态。
+  const message=e?.message??'';
+  s.native.error=/^[一-鿿]/.test(message)?message:'原生写入未完成。请检查书签权限并核对本机备份。';
+}
+async function runSync(s,{background=false,event=false,approved}={}) {
+  if(!isReady(s)||s.demo||event&&!s.native)return view(s);
+  const native=s.native&&s.sandbox===false;
+  if(native) {
+    try {
+      await collect(s,bookmarks(),writeStore,approved);
+      delete s.native.error;
+    }catch(e) {
+      nativeFailure(s,e);
+      await writeStore(s);
+      return view(s);
+    }
+  }
+  const needed=pendingCount(s.data)||s.data.error||Date.now()-s.data.lastSuccess>=45000;
+  if(!background||needed) {
     try {
       const data=await reconcile(s.data,s.key,await driveFor(s));
       if(Object.keys(data.files).length!==Object.keys(s.data.files).length)s.tag=crypto.randomUUID();
       s.data=data;
-      await writeStore(s);
     } catch (e) {
       s.data.error=e instanceof TypeError?'连接未完成，已保留本机副本。':e.message||'同步暂不可用。';
-      await writeStore(s);
     }
-    return view(s);
+    await writeStore(s);
+  }
+  if(native&&!s.data.error&&!pendingCount(s.data)) {
+    try {await project(s,bookmarks(),writeStore,approved);}
+    catch(e){nativeFailure(s,e);}
+    await writeStore(s);
+  }
+  return view(s);
+}
+export function sync(options={}) {
+  return exclusive(async()=>runSync(await readStore(),options));
+}
+export function nativeAction(action,token) {
+  return exclusive(async()=>{
+    const s=await readStore();
+    check(isReady(s)&&!s.demo&&!s.sandbox,change);
+    if(action==='test') {
+      check(!s.native,'自检仅在关联前可用。');
+      return selfCheck(bookmarks());
+    }
+    if(action==='preview'||action==='activate') {
+      check(!s.native,change);
+      await runSync(s);
+      if(action==='preview') {
+        const {info,blocked,token}=await previewBinding(s,bookmarks());
+        return {info,blocked,token};
+      }
+      await activate(s,bookmarks(),token,writeStore);
+      return runSync(s,{background:true});
+    }
+    if(action==='backup')return new Blob([await backupText(s.key,beforeFiles(s))],{type:'application/octet-stream'});
+    check(s.native,change);
+    if(action==='stop') {
+      await stopBinding(s,writeStore);
+      return view(s);
+    }
+    if(action==='review')return reviewBatch(s,bookmarks());
+    check(action==='approve'&&token&&token===s.native.review?.token,change);
+    return runSync(s,{approved:token});
   });
 }
 export function lock() {
   return exclusive(async()=>{
     const s=await readStore();
+    check(!s?.native,'请先在原生书签设置里停用双向同步，再断开连接。');
     if(s?.sandbox===true) {
       check(!pendingCount(s.data),'联机测试还有未上传的记录，请先同步后退出。');
       // 清除本机测试库和授权。保留新版本标识，阻止旧登录流程写回。

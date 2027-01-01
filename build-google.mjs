@@ -12,18 +12,31 @@ async function source(path) {
 }
 export async function buildGoogle(output=join(root,'google-extension')) {
   const bundle=manifest({service_worker:'background.js',type:'module'});
-  bundle.version='0.9.0';
+  bundle.version='0.10.0';
+  bundle.permissions.push('bookmarks');
   bundle.name='书签桥 · Google Drive';
   bundle.action.default_title='打开书签桥 · Google Drive';
-  bundle.description='通过自己的 Google Drive 在 Edge 和 Chrome 之间自动同步加密收藏，不修改原生书签。';
+  bundle.description='通过自己的 Google Drive 同步加密收藏。预览并启用后，自动双向同步 Edge 和 Chrome 原生书签。';
   bundle.host_permissions=sites.map(site=>site+'/*');
   const policy=bundle.content_security_policy;
   policy.extension_pages=policy.extension_pages.replace(/connect-src [^;]+$/,'connect-src '+sites.join(' '));
   const files=new Map([['manifest.json',JSON.stringify(bundle,null,2)+'\n']]);
   for (const [n,file] of Object.entries(bundle.icons)) files.set(file,icon(Number(n)));
-  for (const file of ['app.js','style.css','background.js','gdrive.mjs','engine.mjs','records.mjs']) {
+  for (const file of ['gdrive.mjs','engine.mjs','records.mjs']) {
     files.set(file,await source('shared/public/'+file));
   }
+  const read=async path=>(await source(path)).toString();
+  for(const file of ['native.mjs','native-check.mjs','native-io.mjs','native-diff.mjs','native-project.mjs','native-panel.js']) {
+    files.set(file,(await read('google/'+file)).replaceAll('../shared/public/engine.mjs','./engine.mjs'));
+  }
+  files.set('style.css',await read('shared/public/style.css')+'\n'+await read('google/native.css'));
+  files.set('background.js',await read('shared/public/background.js')+'\n'+await read('google/native-background.js'));
+  const app=(await read('shared/public/app.js'))
+    .replace("const label = {saved:","const label = {attention:'待核对',saved:")
+    .replace("if (state.sandbox) lines.push", "if(state.nativeError)lines.push(node('p',state.nativeError+' 请打开原生书签设置。'));\n  if (state.sandbox) lines.push")
+    .replace("  state = next;", "  state = next;\n  document.dispatchEvent(new CustomEvent('native-state',{detail:state}));")
+    .replace('浏览器原生书签保持不变。','原生书签需在连接后单独启用。');
+  files.set('app.js',app+"\ndocument.addEventListener('native-refresh',()=>refresh());\n");
   const store=(await source('shared/public/store.mjs')).toString();
   if (!store.includes("'bookmark-bridge-cloud-1'")) throw Error('无法隔离本机数据库。');
   files.set('store.mjs',store.replace("'bookmark-bridge-cloud-1'","'bookmark-bridge-google-1'"));
@@ -34,7 +47,11 @@ export async function buildGoogle(output=join(root,'google-extension')) {
   if (start<0 || end<start) throw Error('缺少收藏页连接表单。');
   const page=template.slice(0,start).replace('书签桥 · 共享收藏','书签桥 · Google Drive')
     .replace('在三个浏览器里','在 Edge 和 Chrome 里')+(await source('google/setup.html'))+template.slice(end);
-  files.set('index.html',page);
+  files.set('index.html',page
+    .replace('<script type="module" src="app.js">','<script type="module" src="native-panel.js"></script>\n  <script type="module" src="app.js">')
+    .replace('<button id="downloadBackup"', '<button id="nativeSettings" hidden><svg class="icon"><use href="#i-sync"/></svg><span id="nativeLabel">原生书签设置</span></button>\n      <button id="downloadBackup"')
+    .replaceAll('浏览器原生书签保持不变。','原生书签需在连接后单独启用。')
+    .replace('</body>',await read('google/native-panel.html')+'</body>'));
   await directory(output);
   for (const entry of await readdir(output,{withFileTypes:true})) {
     if (!entry.isDirectory()||entry.name!=='Chromium') throw Error('发现多余构建目录或文件。');

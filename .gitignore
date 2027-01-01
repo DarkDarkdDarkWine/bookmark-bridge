@@ -60,3 +60,4 @@ private/
 *.bbpair
 !/google/appsscript.json
 !/google/setup.html
+!/google/native-panel.html
