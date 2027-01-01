@@ -20,4 +20,4 @@ node tools/store-media/generate.mjs
 | 小宣传图 | `promo-440x280.png` | 440 × 280 |
 | 大宣传图 | `promo-1400x560.png` | 1400 × 560 |
 
-宣传图由 [artwork.mjs](artwork.mjs) 绘制。提交时请复核 [Chrome Web Store 图片规范](https://developer.chrome.com/docs/webstore/images) 和 [Microsoft Edge Add-ons 提交规范](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension)。
+宣传图由 [artwork.mjs](artwork.mjs) 绘制，中央图标来自 [品牌文件](../../brand/icon-512.png)。提交时请复核 [Chrome Web Store 图片规范](https://developer.chrome.com/docs/webstore/images) 和 [Microsoft Edge Add-ons 提交规范](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension)。

@@ -34,6 +34,7 @@ async function demo(context) {
   await page.goto(new URL('index.html', worker.url()).href);
   await page.locator('#demo').click();
   await page.locator('#status', {hasText: '本机示例'}).waitFor();
+  await page.locator('.brand-mark:visible').evaluate(icon => icon.decode());
   const links = await page.locator('#results a[href]').evaluateAll(items => items.map(item => item.hostname));
   assert.equal(links.length, 7);
   for (const host of links) assert.match(host, /\.example\.(com|net|org)$/);
@@ -100,9 +101,15 @@ async function render(path) {
     await context.route(/^https?:/i, route => route.abort());
     await demo(context);
     const page = await context.newPage();
+    const logo = await readFile(new URL('../../brand/icon-512.png', import.meta.url), 'base64');
     for (const [width, height] of [[440, 280], [1400, 560]]) {
       await page.setViewportSize({width, height});
-      await page.setContent(artwork(width, height));
+      await page.setContent(artwork(width, height, logo));
+      await page.locator('svg image').evaluate(async icon => {
+        const check = new Image();
+        check.src = icon.href.baseVal;
+        await check.decode();
+      });
       await capture(page, 'promo-' + width + 'x' + height);
     }
   } finally {

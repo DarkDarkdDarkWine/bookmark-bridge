@@ -21,7 +21,7 @@ export async function googleFiles() {
   const policy=bundle.content_security_policy;
   policy.extension_pages=policy.extension_pages.replace(/connect-src [^;]+$/,'connect-src '+sites.join(' '));
   const files=new Map([['manifest.json',JSON.stringify(bundle,null,2)+'\n']]);
-  for (const [n,file] of Object.entries(bundle.icons)) files.set(file,icon(Number(n)));
+  for (const [n,file] of Object.entries(bundle.icons)) files.set(file,await icon(Number(n)));
   for (const file of ['gdrive.mjs','engine.mjs','records.mjs']) {
     files.set(file,await source('shared/public/'+file));
   }

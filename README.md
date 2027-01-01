@@ -1,3 +1,5 @@
+<img src="brand/icon-512.png" width="84" height="84" alt="书签桥">
+
 # 书签桥 · Bookmark Bridge
 
 > **开发分支** · [Google Drive 直连预览与验证方法](docs/drive-direct.md) · [隐私与数据删除](docs/privacy.md) · [商店截图](docs/store-media/)。直连预览与下方稳定版的收藏库相互独立，请用隔离配置测试。

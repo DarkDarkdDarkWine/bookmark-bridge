@@ -2,7 +2,7 @@ import {lstat,readFile,readdir,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash,createPublicKey} from 'node:crypto';
-import {directory,icon} from './build-cloud.mjs';
+import {directory} from './build-cloud.mjs';
 import {googleFiles} from './build-google.mjs';
 import {scope} from './direct/identity.mjs';
 
@@ -28,7 +28,6 @@ export async function buildStore(output,{browser='chrome',clientId='',publicKey=
   if(release&&(!clientId||!publicKey||!/^[a-p]{32}$/.test(itemId)))throw Error('发布构建需配置并核对正式商店 ID、公钥和 OAuth 客户端。');
   const files=await googleFiles();
   files.delete('gdrive.mjs');
-  files.set('icon-128.png',icon(128,16));
   files.delete('audit-html.mjs');
   const m=JSON.parse(files.get('manifest.json'));
   m.name='书签桥 · Bookmark Bridge';

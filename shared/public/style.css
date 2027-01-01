@@ -36,7 +36,7 @@ h2 { font-size: 19px; line-height: 1.4 }
 .secondary { background: white; border: 1px solid #d0ddd4 }
 .secondary:hover { background: #eff5ef }
 .brand { display: flex; align-items: center; gap: 11px; font-size: 21px; font-weight: 680; letter-spacing: -.035em }
-.brand svg:not(.icon) { width: 33px; height: 33px }
+.brand-mark { display: block; flex: none; width: 44px; height: 44px; margin: -5.5px }
 .truncate { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
 
 #sidebar {

@@ -107,3 +107,21 @@ test('后台只查询账号标识，限流遵守 Retry-After 且不立即重放�
   await assert.rejects(session.account(),e=>e.retryAfter===100000&&e.message.includes('请求受限'));
   assert.equal(calls,1);
 });
+
+test('扩展清单、工具栏、收藏页和标签页使用同一组品牌图标',async t=>{
+  const dir=await folder(t);
+  const m=await buildStore(dir,{clientId});
+  assert.deepEqual(m.icons,m.action.default_icon);
+  assert.deepEqual(Object.keys(m.icons),['16','32','48','128']);
+  for(const [size,name] of Object.entries(m.icons)) {
+    const png=await readFile(join(dir,name));
+    assert.deepEqual(png,await readFile(new URL('../brand/icon-'+size+'.png',import.meta.url)));
+    assert.equal(png.readUInt32BE(16),Number(size));
+    assert.equal(png.readUInt32BE(20),Number(size));
+    assert.equal(png[25],6);
+  }
+  const html=await readFile(join(dir,'index.html'),'utf8');
+  assert.equal(html.match(/class="brand-mark" src="icon-128.png"/g)?.length,2);
+  assert.match(html,/rel="icon".*href="icon-32.png"/);
+  assert.doesNotMatch(html,/i-logo/);
+});

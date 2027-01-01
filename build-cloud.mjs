@@ -1,7 +1,6 @@
 import {lstat, mkdir, readFile, readdir, writeFile} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {crc32, deflateSync} from 'node:zlib';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const modules = ['index.html','app.js','style.css','background.js','client.mjs','graph.mjs','store.mjs','engine.mjs','records.mjs'];
@@ -37,40 +36,17 @@ export function manifest(background) {
   };
 }
 
-// 根据收藏页的 32 × 32 徽标生成 PNG，构建不读取系统字体或外部资源。
-export function icon(size,padding=0) {
-  const stride = 1 + size*4;
-  const raw = Buffer.alloc(size*stride);
-  const green = [20,112,93], paper = [239,251,238], mint = [149,226,187];
-  function color(x,y) {
-    const u = Math.abs(x-16);
-    if (Math.max(0,u-7)**2 + Math.max(0,Math.abs(y-16)-7)**2 > 81) return;
-    const arc = 18.5 + 6.5*(u/11)**2;
-    if (u <= 11 ? Math.abs(y-arc) <= 1.25 : (u-11)**2+(y-25)**2 <= 1.25**2) return mint;
-    return u <= 7 && y >= 7 && y <= 18 + u*4/7 ? paper : green;
-  }
-  for (let y=padding;y<size-padding;y++) for (let x=padding;x<size-padding;x++) {
-    let r=0,g=0,b=0,count=0;
-    for (let j=0;j<4;j++) for (let i=0;i<4;i++) {
-      const rgb = color((x-padding+(i+.5)/4)*32/(size-2*padding),(y-padding+(j+.5)/4)*32/(size-2*padding));
-      if (!rgb) continue;
-      r+=rgb[0]; g+=rgb[1]; b+=rgb[2]; count++;
-    }
-    if (count) raw.set([Math.round(r/count),Math.round(g/count),Math.round(b/count),
-      Math.round(count*255/16)], y*stride+1+4*x);
-  }
-  function uint(n) {
-    const bytes = Buffer.alloc(4);
-    bytes.writeUInt32BE(n);
-    return bytes;
-  }
-  function chunk(type, bytes) {
-    const data = Buffer.concat([Buffer.from(type), bytes]);
-    return Buffer.concat([uint(bytes.length),data,uint(crc32(data))]);
-  }
-  const header = Buffer.concat([uint(size),uint(size),Buffer.from([8,6,0,0,0])]);
-  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'), chunk('IHDR',header),
-    chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]);
+// 使用已按浏览器显示尺寸导出的品牌图标，常规构建不需要图形处理依赖。
+export async function icon(size) {
+  const name=icons[size];
+  if (!name) throw Error('不支持的扩展图标尺寸。');
+  const path=join(root,'brand',name);
+  if (!(await lstat(path)).isFile()) throw Error('图标文件无效。');
+  const png=await readFile(path);
+  if (png.subarray(0,8).toString('hex')!=='89504e470d0a1a0a'||
+      png.readUInt32BE(16)!==size||png.readUInt32BE(20)!==size||png[25]!==6)
+    throw Error('图标必须是指定尺寸的透明 PNG。');
+  return png;
 }
 
 export async function directory(path) {
@@ -93,7 +69,7 @@ export async function buildCloud(output=join(root,'cloud-extension'), {clientId=
     if (!html.includes('id="clientId"')) throw new Error('未找到微软应用 ID 表单。');
     files.set('index.html',Buffer.from(html.replace('id="clientId"',`id="clientId" value="${clientId}" readonly`)));
   }
-  for (const [size,name] of Object.entries(icons)) files.set(name,icon(Number(size)));
+  for (const [size,name] of Object.entries(icons)) files.set(name,await icon(Number(size)));
   await directory(output);
   for (const item of await readdir(output,{withFileTypes:true})) {
     if (!item.isDirectory() || !Object.hasOwn(backgrounds,item.name))
