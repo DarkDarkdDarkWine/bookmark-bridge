@@ -2,7 +2,7 @@
 
 在 Mac 上用 **Edge 和 Chrome 自带的收藏夹**，通过自己的 Google Drive 自动双向同步。照常点星标或按 `⌘D`，改名、改网址、移动、排序和删除也会同步。无需常驻本机服务。
 
-[下载 v0.11.0 预发布版](https://github.com/DarkDarkdDarkWine/bookmark-bridge/releases/tag/v0.11.0) · [日常使用](#日常使用) · [首次安装](#首次安装) · [故障排查](#故障排查) · [备份与恢复](#备份与恢复) · [交给 AI 操作](#交给-ai-操作) · [AI 操作手册](AGENTS.md)
+[下载 v0.11.0 正式版](https://github.com/DarkDarkdDarkWine/bookmark-bridge/releases/tag/v0.11.0) · [日常使用](#日常使用) · [首次安装](#首次安装) · [故障排查](#故障排查) · [备份与恢复](#备份与恢复) · [交给 AI 操作](#交给-ai-操作) · [AI 操作手册](AGENTS.md)
 
 ```text
 手机 Edge  ⇄  微软账号同步  ⇄  Mac Edge  ⇄  书签桥 / Google Drive  ⇄  Mac Chrome
@@ -43,7 +43,7 @@
 
 1. 在 Edge 的 `edge://favorites/` 菜单里选「导出收藏夹」，在 Chrome 的 `chrome://bookmarks/` 菜单里选「导出书签」。两份 HTML 分开保存在本机私人目录，里面含明文网址。
 2. 同一个 Edge 账号或 Chrome 账号只选一台电脑启用书签桥的原生同步。其他设备继续使用对应浏览器的账号同步。避免让 Floccus、旧版书签桥或第二台电脑同时回写同一批书签。
-3. 从 [Release](https://github.com/DarkDarkdDarkWine/bookmark-bridge/releases/tag/v0.11.0) 下载 **`bookmark-bridge-google-drive-0.11.0.zip`**，解压到长期保留的位置。确认 `Chromium/` 里直接包含 `manifest.json`。
+3. 从 [Release](https://github.com/DarkDarkdDarkWine/bookmark-bridge/releases/tag/v0.11.0) 下载 **`bookmark-bridge-google-drive-0.11.0.zip`**，解压到长期保留的位置。确认 `Chromium/` 里直接包含 `manifest.json`。另一个附件 `bookmark-bridge-docs-0.11.0.zip` 是可选的使用手册和离线核对工具。
 4. 分别打开 `edge://extensions/` 和 `chrome://extensions/`，开启开发者模式，选择「加载解压缩的扩展」并选中 **`Chromium/`**。核对名称「书签桥 · Google Drive」和版本 `0.11.0`。已加载的目录不要移动或删除。
 
 ### 配置自己的 Google Drive
