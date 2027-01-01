@@ -5,6 +5,9 @@ import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
 import {importKey, seed, pack, decrypt} from '../shared/public/records.mjs';
 import {createDrive, readPair} from '../shared/public/gdrive.mjs';
+import {downloadSnapshot, firstCommit} from '../google/compact.mjs';
+import {materialize} from '../shared/public/engine.mjs';
+import {readBackup} from '../shared/public/store.mjs';
 
 const source = await readFile(new URL('../google/Code.gs', import.meta.url), 'utf8');
 const url = 'https://script.google.com/macros/s/test-deployment/exec';
@@ -34,6 +37,21 @@ function fixture() {
       if (state.afterCreate) state.afterCreate(file);
       return structuredClone(file);
     },
+    update(meta, id, content) {
+      const row = files.get(id);
+      assert(row, '不得对未知 ID 写入');
+      if (state.beforeUpdate) state.beforeUpdate(row.file, meta);
+      if (content) {
+        const value = content.getDataAsString();
+        row.text = value;
+        row.file.sha256Checksum = digest(value);
+        row.file.size = String(bytes(value));
+      }
+      Object.assign(row.file, structuredClone(meta));
+      row.file.version = String(Number(row.file.version) + 1);
+      if (state.afterUpdate) state.afterUpdate(row.file, meta);
+      return structuredClone(row.file);
+    },
     get(id, params) {
       const row = files.get(id);
       if (!row) throw Object.assign(new Error('not found'), {details: {code: 404}});
@@ -46,7 +64,9 @@ function fixture() {
       if (state.mode === 'http200') throw new Error('Response Code: 200. Message: ' + row.text);
       if (state.mode === 'bad') throw new Error('Response Code: 200. Message: {"text":"truncated"}');
       if (state.mode === 'error') throw new Error('sensitive internal diagnostic ' + props.secret);
-      return JSON.parse(row.text);
+      const parsed = JSON.parse(row.text);
+      if (state.mode === 'reverse') return Object.fromEntries(Object.entries(parsed).reverse());
+      return parsed;
     },
     list({q, pageToken, pageSize, spaces}) {
       assert.equal(spaces, 'drive');
@@ -69,7 +89,11 @@ function fixture() {
     PropertiesService: {getScriptProperties: () => ({
       getProperties: () => ({...props}),
       setProperties: p => Object.assign(props, p),
-      setProperty: (k, value) => { props[k] = value; }
+      setProperty: (k, value) => {
+        if (state.beforeProperty) state.beforeProperty(k, value);
+        props[k] = value;
+        if (state.afterProperty) state.afterProperty(k, value);
+      }
     })},
     CacheService: {getScriptCache: () => ({get: k => cache.get(k), put: (k, value) => cache.set(k, value)})},
     LockService: {getScriptLock: () => ({
@@ -306,4 +330,248 @@ test('扩展直接读取配对文件，使用 Web Crypto 签名连接模拟部�
   assert.deepEqual(await sandbox.list(), []);
   await assert.rejects(sandbox.get(id));
   assert.equal(t.files.size, 3);
+});
+
+test('端到端用合成收藏生成加密快照，另一端与下载的原始备份均可恢复', async () => {
+  const t = fixture();
+  t.prepare();
+  t.state.limit = 1;
+  const pairing = t.files.get(t.props.pair);
+  const pair = await readPair(new File([pairing.text], pairing.file.name));
+  const request = async (_, {body, headers}) => Response.json(t.post(body, headers['Content-Type']));
+  const edge = createDrive({pair, request}), chrome = createDrive({pair, request});
+  const key = await importKey(crypto.getRandomValues(new Uint8Array(32)));
+  const initial = [{title: '示例目录', children: [
+    {title: '资料一', url: 'https://example.test/detail'},
+    {title: '资料二', url: 'https://example.test/detail'}
+  ]}];
+  const files = await pack(key, await seed(initial));
+  await edge.put(...Object.entries(files)[0]);
+  const catalogue = await chrome.catalogue();
+  t.state.mode = 'reverse';
+  const {head, text} = await firstCommit(chrome, key, catalogue, files, false);
+  const raw = t.files.get(head.id).text;
+  assert.equal(raw, text);
+  assert.doesNotMatch(raw, /example\.test|资料一|示例目录/);
+  assert.deepEqual((await edge.catalogue()).snapshot, head);
+  t.state.mode = 'http200';
+  const {model} = await downloadSnapshot(edge, key, head, false);
+  const restored = await materialize(key, await readBackup(key, raw));
+  assert.deepEqual(model.tree, restored.tree);
+  assert.deepEqual(model.tree, (await materialize(key, files)).tree);
+  assert.equal(t.files.get(catalogue.items[0].id).file.trashed, false);
+  assert.equal(await chrome.retire(head.revision, catalogue.items), 1);
+  assert.equal(t.files.get(catalogue.items[0].id).file.trashed, true);
+});
+
+const blankHead = {revision: 0, id: '', hash: ''};
+function payload(id) {
+  const body = JSON.stringify({v: 1, data: 'synthetic-' + id});
+  return JSON.stringify({format: 'bookmark-bridge/cloud/1', seal: 'test-seal',
+    files: {['bb-' + digest(body) + '.json']: body}});
+}
+function snapshotScenario(t, sandbox = false) {
+  const request = args => t.request({...args,sandbox});
+  const list = () => request({op:'list',compact:true});
+  const read = revision => request({op:'snapshot',revision});
+  const commit = (base,text,legacy=[]) => request({op:'commit',base,text,legacy});
+  const retire = (revision,legacy) => request({op:'retire',revision,legacy});
+  const create = i => request({op:'put',name:'bb-'+String(i).padStart(64,'0')+'.json',text:'test-'+i});
+  return {request,list,read,commit,retire,create};
+}
+test('初次提交在锁内重查完整旧目录，拒绝缺项、并发变化和旧扩展写入，测试库独立',()=>{
+  const t=fixture();t.prepare();
+  const a=snapshotScenario(t),b=snapshotScenario(t,true);
+  assert.deepEqual(a.list(),success({items:[],pageToken:'',snapshot:blankHead}));
+  a.create(0);b.create(0);
+  const before=a.list().result.items;
+  a.create(1);
+  const legacy=a.list().result.items;
+  t.state.limit=1;
+  for (const wrong of [[],before,[{...legacy[0],size:1},legacy[1]]])
+    assert.deepEqual(a.commit(blankHead,payload('x'),wrong),failure('changed'));
+  assert.equal(t.files.size,5);
+  assert.deepEqual(a.commit(blankHead,payload('x'),[legacy[0],legacy[0]]),failure('invalid'));
+  let race;
+  t.state.afterCreate=()=>{race=a.commit(blankHead,payload('y'),legacy);};
+  const response=a.commit(blankHead,payload('x'),legacy.reverse());
+  assert.deepEqual(race,failure('busy'));
+  t.state.afterCreate=null;
+  const head=response.result.snapshot;
+  assert.equal(head.revision,1);
+  assert.equal(head.hash,digest(payload('x')));
+  assert.deepEqual(a.list(),success({items:[],pageToken:'',snapshot:head}));
+  assert.deepEqual(a.commit(blankHead,payload('y'),legacy),failure('changed'));
+  assert.deepEqual(a.request({op:'list'}),failure('changed'));
+  assert.deepEqual(a.request({op:'get',id:legacy[0].id}),failure('changed'));
+  assert.deepEqual(a.create(2),failure('changed'));
+  assert.deepEqual(a.read(2),failure('changed'));
+  assert.deepEqual(a.request({op:'list',compact:true,pageToken:'1'}),failure('changed'));
+  assert.deepEqual(b.read(1),failure('changed'));
+  t.state.limit=1000;
+  assert.equal(b.list().result.items.length,1);
+  const beta=b.commit(blankHead,payload('test'),b.list().result.items).result.snapshot;
+  assert.notEqual(head.id,beta.id);
+  assert.equal(t.files.get(beta.id).file.name,'bookmark-bridge-test-01.bbcloud');
+  assert.equal(t.files.get(head.id).file.name,'bookmark-bridge-01.bbcloud');
+  for (const mode of ['object','reverse','http200','blob','text']) {
+    t.state.mode=mode;
+    assert.deepEqual(a.read(1),success({text:payload('x')}));
+    assert.deepEqual(b.read(1),success({text:payload('test')}));
+  }
+  assert.deepEqual(a.retire(1,before),failure('changed'));
+  assert.deepEqual(b.retire(1,legacy),failure('changed'));
+  assert.deepEqual(a.retire(1,legacy),success({retired:2}));
+  assert.deepEqual(a.retire(1,legacy),success({retired:2}));
+  assert.deepEqual([...t.files].filter(([,v])=>v.file.trashed).map(([k])=>k).sort(),legacy.map(v=>v.id).sort());
+  assert(t.locked.every(Boolean));
+});
+
+test('100 次快照仍只有八个固定 ID 和最近八版，拒绝过期版本和散列不符的提交',()=>{
+  const t=fixture();t.prepare();
+  const a=snapshotScenario(t),ids=[];
+  let active=blankHead;
+  for(let i=1;i<=100;i++){
+    const result=a.commit(active,payload(i));
+    assert.equal(result.ok,true);
+    const previous=active;
+    active=result.result.snapshot;
+    if(i<=8)ids.push(active.id);
+    assert.equal(active.id,ids[(i-1)%8]);
+    assert.equal(active.revision,i);
+    assert.deepEqual(a.read(i),success({text:payload(i)}));
+    assert.deepEqual(a.commit(previous,payload(i+1)),failure('changed'));
+    assert.deepEqual(a.commit({...active,hash:'0'.repeat(64)},payload(i+1)),failure('changed'));
+    assert.equal(t.files.size,2+Math.min(8,i));
+  }
+  assert.deepEqual(ids.map(id=>t.files.get(id).text),[97,98,99,100,93,94,95,96].map(payload));
+  assert.equal(t.calls.filter(x=>x==='create').length,10);
+  assert.equal(t.calls.filter(x=>x==='update').length,92);
+});
+
+test('写前、写后及指针发布中断均能恢复，未核对时旧快照仍可用',()=>{
+  const t=fixture();t.prepare();
+  const a=snapshotScenario(t);
+  const fail=()=>{throw Error('模拟中断');};
+  t.state.mode='bad';
+  assert.deepEqual(a.commit(blankHead,payload(1)),failure('changed'));
+  assert.deepEqual(a.list().result.snapshot,blankHead);
+  t.state.mode='object';
+  const first=a.commit(blankHead,payload('new')).result.snapshot;
+  assert.equal(t.files.size,3);
+  t.state.beforeProperty=(_,data)=>{if(JSON.parse(data).revision===2)fail();};
+  assert.deepEqual(a.commit(first,payload(2)),failure('storage'));
+  assert.deepEqual(a.read(1),success({text:payload('new')}));
+  t.state.beforeProperty=null;
+  let active=a.commit(first,payload('retry2')).result.snapshot;
+  assert.equal(t.files.size,4);
+  for(let i=3;i<=8;i++)active=a.commit(active,payload(i)).result.snapshot;
+  t.state.afterUpdate=fail;
+  assert.deepEqual(a.commit(active,payload(9)),failure('storage'));
+  assert.deepEqual(a.read(8),success({text:payload(8)}));
+  t.state.afterUpdate=null;
+  t.state.beforeUpdate=fail;
+  assert.deepEqual(a.commit(active,payload('retry9')),failure('storage'));
+  t.state.beforeUpdate=null;
+  active=a.commit(active,payload('new9')).result.snapshot;
+  assert.equal(active.revision,9);
+  assert.equal(t.files.size,10);
+  t.state.afterProperty=(_,data)=>{if(JSON.parse(data).revision===10)fail();};
+  assert.deepEqual(a.commit(active,payload(10)),failure('storage'));
+  assert.deepEqual(a.read(10),success({text:payload(10)}));
+  assert.equal(t.files.size,10);
+});
+
+test('Drive 生成快照后自动提升元数据版本，校验值一致时仍可读取并轮换，禁止回退',()=>{
+  const t=fixture();t.prepare();
+  const a=snapshotScenario(t);
+  const head=a.commit(blankHead,payload(1)).result.snapshot;
+  const first=t.files.get(head.id).file;
+  first.version='2';
+  assert.deepEqual(a.list().result.snapshot,head);
+  t.state.afterDownload=f=>{f.version='10';};
+  assert.deepEqual(a.read(1),success({text:payload(1)}));
+  t.state.afterDownload=f=>{f.version='9';};
+  assert.deepEqual(a.read(1),failure('changed'));
+  t.state.afterDownload=null;
+  first.version='10';
+  let current=head;
+  for(let i=2;i<=9;i++)current=a.commit(current,payload(i)).result.snapshot;
+  assert.equal(head.id,current.id);
+  first.version='2';
+  assert.deepEqual(a.list(),failure('changed'));
+});
+
+test('快照被改写、缺失、共享、移出或槽位身份异常时拒绝覆盖和回收',()=>{
+  const t=fixture();t.prepare();
+  const a=snapshotScenario(t);
+  a.create(0);
+  const legacy=a.list().result.items;
+  let active=a.commit(blankHead,payload(1),legacy).result.snapshot;
+  const first=active.id;
+  for(let i=2;i<=8;i++)active=a.commit(active,payload(i)).result.snapshot;
+  t.files.get(first).file.shared=true;
+  assert.deepEqual(a.commit(active,payload(9)),failure('changed'));
+  t.files.get(first).file.shared=false;
+  const ref=t.files.get(active.id),original=structuredClone(ref.file);
+  for (const patch of [{shared:true},{ownedByMe:false},{trashed:true},{parents:['another_folder']},
+    {sha256Checksum:'a'.repeat(64)},{version:'0'},{appProperties:{bbKind:'record'}}]){
+    ref.file={...original,...patch};
+    assert.deepEqual(a.commit(active,payload(9)),failure('changed'));
+    assert.deepEqual(a.list(),failure('changed'));
+    assert.deepEqual(a.retire(8,legacy),failure('changed'));
+    assert(!t.files.get(legacy[0].id).file.trashed);
+  }
+  ref.file=original;
+  t.state.mode='bad';
+  assert.deepEqual(a.retire(8,legacy),failure('changed'));
+  assert(!t.files.get(legacy[0].id).file.trashed);
+  t.files.delete(active.id);
+  assert.deepEqual(a.read(8),failure('missing'));
+  assert.deepEqual(a.commit(active,payload(9)),failure('missing'));
+  assert.equal(t.calls.filter(x=>x==='update').length,0);
+});
+
+test('分批回收只处理完整证明覆盖的旧文件，部分中断可重试且不会误删后来新增的文件',()=>{
+  const t=fixture();t.prepare();
+  const a=snapshotScenario(t);
+  for(let i=0;i<14;i++)a.create(i);
+  const legacy=a.list().result.items;
+  a.commit(blankHead,payload(1),legacy);
+  const later=structuredClone(t.files.get(legacy[0].id));
+  later.file.id=randomUUID();
+  t.files.set(later.file.id,later);
+  let moved=0;
+  t.state.afterUpdate=(_,meta)=>{if(meta.trashed&&++moved===3)throw Error('中断');};
+  assert.deepEqual(a.retire(1,legacy),failure('storage'));
+  t.state.afterUpdate=null;
+  assert.deepEqual(a.retire(1,legacy),success({retired:8}));
+  const changed=t.files.get(legacy[8].id).file;
+  changed.version='2';
+  assert.deepEqual(a.retire(1,legacy),failure('changed'));
+  changed.version='1';
+  changed.shared=true;
+  assert.deepEqual(a.retire(1,legacy),failure('changed'));
+  changed.shared=false;
+  assert.deepEqual(a.retire(1,legacy),success({retired:14}));
+  assert.equal(t.calls.filter(x=>x==='update').length,14);
+  assert.equal(later.file.trashed,false);
+  assert.equal(t.files.get(t.props.pair).file.trashed,false);
+  assert.equal(t.files.get(t.props.folder).file.trashed,false);
+});
+
+test('异常快照输入、超长正文、非法清单及缺少预期版本不访问网盘',()=>{
+  const t=fixture();t.prepare();t.calls.length=0;
+  const a=snapshotScenario(t);
+  const extra=JSON.parse(payload(1));
+  Object.assign(extra.files,JSON.parse(payload(2)).files);
+  for(const text of ['','{}',JSON.stringify(extra),payload(1).replace('synthetic-1','synthetic-0'),
+      payload('x'.repeat(4194304)),payload('中'.repeat(1400000))])
+    assert.deepEqual(a.commit(blankHead,text),failure('invalid'));
+  assert.deepEqual(a.read(0),failure('invalid'));
+  assert.deepEqual(a.request({op:'commit',base:blankHead,text:payload(1)}),failure('invalid'));
+  assert.deepEqual(a.request({op:'retire',revision:1}),failure('invalid'));
+  assert.deepEqual(a.retire(1,[{name,id:'../../other'}]),failure('invalid'));
+  assert.deepEqual(a.request({op:'list',compact:false}),failure('invalid'));
+  assert.deepEqual(t.calls,[]);
 });

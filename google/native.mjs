@@ -1,5 +1,6 @@
 // 只在 Web Lock 内运行。每一端独立保存原生 ID、已确认基线和未完成写入的意图。
-import {check,digest,encrypt,decrypt,materialize,seedName} from '../shared/public/engine.mjs';
+import {check,digest,encrypt,decrypt,materialize} from '../shared/public/engine.mjs';
+import {rebase} from './compact.mjs';
 import {readForest,applyForest} from './native-io.mjs';
 import {capture} from './native-diff.mjs';
 import {nextNative,expectedAfter} from './native-project.mjs';
@@ -14,8 +15,9 @@ const busy='上次原生写入未能核对。请先核对浏览器和写前备�
 const binding=s=>'native/1/'+s.urlDigest;
 const names=s=>Object.keys(s.data.files).sort();
 const subset=(s,list)=>Object.fromEntries(list.map(k=>{
-  check(Object.hasOwn(s.data.files,k),'找不到原生同步基线，已暂停。');
-  return [k,s.data.files[k]];
+  const src=Object.hasOwn(s.data.files,k)?s.data.files:s.nativeKeep;
+  check(src&&Object.hasOwn(src,k),'找不到原生同步基线，已暂停。');
+  return [k,src[k]];
 }));
 const all=tree=>tree.flatMap(n=>n.children?[n,...all(n.children)]:[n]);
 const counts=tree=>{
@@ -108,6 +110,13 @@ async function saveBinding(s,b,persist) {
   await persist(s);
 }
 const readBinding=s=>decrypt(s.key,s.native.sealed,binding(s));
+// 快照切换会换掉全部云端文件名。写前备份和原生操作日志持有的旧密文按引用保留。
+export async function keepBaselines(s,next) {
+  if(!s.native&&!s.previousNative)return;
+  const b=s.native?await readBinding(s):null;
+  const saved=new Set([...(s.native?.backup??s.previousNative??[]),...(b?.names??[]),...(b?.project?.target??[])]);
+  s.nativeKeep=subset(s,[...saved].filter(name=>!Object.hasOwn(next.files,name)));
+}
 export async function stopBinding(s,persist) {
   check(s.native,'本机尚未关联。');
   check(!(await readBinding(s)).project,'正在核对原生写入。请保留写前备份并完成核对。');
@@ -117,7 +126,7 @@ export async function stopBinding(s,persist) {
 }
 export function beforeFiles(s) {
   const saved=s.native?.backup??s.previousNative;
-  check(saved?.includes(seedName),'暂无写前备份。');
+  check(saved?.length,'暂无写前备份。');
   return subset(s,saved);
 }
 function physicallyRemoved(model,cloudId) {
@@ -239,10 +248,16 @@ export async function collect(s,api,persist,approved) {
   check(equal(forest,await readForest(api)),changed);
   const data={forest,layout:layoutOf(forest,local),mapping:next.mapping,names:Object.keys(next.files).sort()};
   const sealed=await encrypt(s.key,data,binding(s));
+  const patch=Object.keys(next.files).filter(name=>!b.names.includes(name));
+  if(b.names.every(n=>Object.hasOwn(s.data.files,n)))Object.assign(s.data.files,next.files);
+  else {
+    // 上次收到了新快照，但因并发本机编辑还没投影。保留新的本地基线，按原前提重放新变更。
+    const merged=await rebase(s.key,s.data.files,next.files,patch);
+    s.nativeKeep={...s.nativeKeep,...next.files};
+    s.data.files=merged;
+  }
   s.native={backup:b.names,sealed};
-  const prior=names(s).length;
-  Object.assign(s.data.files,next.files);
-  if(names(s).length!==prior)s.tag=crypto.randomUUID();
+  if(patch.length)s.tag=crypto.randomUUID();
   await persist(s);
 }
 
@@ -257,7 +272,7 @@ export async function project(s,api,persist,approved) {
   const removed=deletedIds(b,local,model);
   await guardBatch(s,b,local,removed,'download',approved);
   check(equal(b.forest,await readForest(api)),changed);
-  s.native.backup=b.names;
+  if(nextNative(local,model.tree,b.mapping))s.native.backup=b.names;
   b.project={target};
   await finish(s,b,model,api,persist);
 }

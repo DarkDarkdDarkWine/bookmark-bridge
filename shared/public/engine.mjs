@@ -1,5 +1,5 @@
 // 相同的加密记录集合必须在三端得到同一棵树。先按已知依赖重放，再校验每笔变更的前提。
-import {check,digest,uuid,filePattern,fileName,seedName,decrypt,seed,titleOf,urlOf,norm,codeOrder} from './records.mjs';
+import {check,digest,uuid,filePattern,fileName,seedName,decrypt,seed,pack,titleOf,urlOf,norm,codeOrder} from './records.mjs';
 export * from './records.mjs';
 
 const json=JSON.stringify;
@@ -36,9 +36,10 @@ const quantity=n=>n.books+' 条书签、'+n.folders+' 个文件夹';
 // 不用客户端时钟推断哪次修改覆盖另一次。相互独立的操作有确定的展示顺序。
 function schedule(events,initialIds) {
   const waiting=new Map(),dependents=new Map(),heads=new Set(events.keys());
+  const known=new Set(initialIds);
   let ready=[];
   for(const e of events.values()) {
-    const deps=e.kind==='add'?(uuid.test(e.parentId)?[e.parentId]:[]):e.deps;
+    const deps=e.kind==='add'?(uuid.test(e.parentId)&&!known.has(e.parentId)?[e.parentId]:[]):e.deps;
     check(Array.isArray(deps)&&deps.length<=50000&&new Set(deps).size===deps.length,invalid);
     waiting.set(e.id,deps.length);
     if(!deps.length)ready.push(e);
@@ -319,12 +320,110 @@ class Library {
   }
 }
 
+// 快照只保存当前状态及未决请求。保留原节点 ID、历史位置和版本前提，避免用可见树
+// 重新建库时更换 ID，或让离线修改绕开删除、移动和并发编辑的检查。
+function freezeLibrary(lib) {
+  const rows=[],aliases=[];
+  function visit(n) {
+    const r=lib.records.get(n.id);
+    rows.push([n.id,r.parentId,n.title,n.url??null,r.life,r.place,r.order]);
+    n.children?.forEach(visit);
+  }
+  visit(lib.root);
+  for(const id of lib.bin.keys())visit(lib.records.get(id).node);
+  for(const [id,r] of lib.records)if(id!==r.node.id)aliases.push([id,r.node.id]);
+  // 旧的冲突投票已经应用，或由 pending.retry 固定在下一次预览里。
+  return {rows,aliases,bin:[...lib.bin],added:lib.added,changed:[...lib.changed],pending:[...lib.pending.values()]};
+}
+
+const uid=id=>typeof id==='string'&&uuid.test(id);
+const version=id=>id===''||uid(id);
+const list=(items,length)=>Array.isArray(items)&&(length===undefined||items.length===length);
+
+function thawLibrary(snapshot) {
+  const {rows,aliases,bin,added,changed,pending,at,lib}=snapshot;
+  check(snapshot.v===1&&typeof lib==='string'&&/^[0-9a-f]{64}$/.test(lib)&&field(snapshot,'meta')&&
+    [rows,aliases,bin,added,changed,pending].every(a=>list(a)),invalid);
+  const library=new Library([]),records=library.records;
+  const primary=id=>records.get(id)?.node.id===id;
+  check(rows.length>0,invalid);
+  for(const [i,row] of rows.entries()) {
+    check(list(row,7),invalid);
+    const [id,parentId,title,url,life,place,order]=row;
+    check(version(life)&&version(place)&&version(order),invalid);
+    if(i===0) {
+      check(id==='root'&&parentId===null&&title===''&&url===null&&!life&&!place,invalid);
+      records.get(id).order=order;
+      continue;
+    }
+    check(idOK(id)&&!records.has(id)&&validParent(parentId)&&id!==parentId,invalid);
+    if(url!==null)check(order==='',invalid);
+    const n=entry(id,titleOf(title),url===null?undefined:urlOf(url));
+    records.set(id,{node:n,parentId,life,place,order});
+  }
+  for(const pair of bin) {
+    check(list(pair,2),invalid);
+    const [id,info]=pair,r=records.get(id);
+    check(r?.life&&info&&info.parentId===r.parentId&&!library.bin.has(id)&&
+      Number.isSafeInteger(info.at)&&info.at>0&&info.at<=at&&positionOK(info.position)&&typeof info.path==='string',invalid);
+    library.bin.set(id,info);
+  }
+  // 每条父链必须通向根。回收站的父位置仅用于恢复，单独计算每个保留子树的深度。
+  const depths=new Map([['root',0]]);
+  for(const [id,r] of records) {
+    if(id==='root')continue;
+    const path=new Set();
+    let cursor=id;
+    while(!depths.has(cursor)) {
+      check(!path.has(cursor)&&records.has(cursor),invalid);
+      path.add(cursor);
+      cursor=records.get(cursor).parentId;
+    }
+    for(const child of [...path].reverse()) {
+      const parent=records.get(child).parentId;
+      check(records.get(parent).node.children,invalid);
+      const depth=library.bin.has(child)?1:depths.get(parent)+1;
+      check(depth<=64,invalid);
+      depths.set(child,depth);
+    }
+    if(!library.bin.has(id))records.get(r.parentId).node.children.push(r.node);
+  }
+  for(const pair of aliases) {
+    check(list(pair,2),invalid);
+    const [alias,target]=pair;
+    check(uid(alias)&&uid(target)&&!records.has(alias)&&primary(target),invalid);
+    records.set(alias,records.get(target));
+  }
+  check(added.every(id=>uid(id)&&primary(id)&&records.get(id).node.url)&&new Set(added).size===added.length,invalid);
+  library.added=added;
+  for(const id of changed) {
+    check(idOK(id)&&primary(id)&&!library.changed.has(id),invalid);
+    library.changed.add(id);
+  }
+  for(const issue of pending) {
+    check(issue&&uid(issue.id)&&!records.has(issue.id)&&!library.pending.has(issue.id)&&
+      typeof issue.reason==='string'&&issue.reason&&Number.isSafeInteger(issue.at)&&issue.at>0&&issue.at<=at,invalid);
+    validate(issue.change);
+    check(issue.change.action!=='resolve'&&(!field(issue,'retry')||
+      list(issue.retry)&&issue.retry.every(uid)&&new Set(issue.retry).size===issue.retry.length),invalid);
+    library.pending.set(issue.id,issue);
+  }
+  return library;
+}
+
+export async function checkpoint(key,files,meta) {
+  const model=await materialize(key,files);
+  const event={kind:'checkpoint',v:1,at:model.updatedAt,lib:model.lib,
+    meta:meta===undefined?model.meta??null:meta,...freezeLibrary(model.library)};
+  return pack(key,event);
+}
+
 export async function materialize(key,files) {
   const names=Object.keys(files).sort();
   check(names.length>0,'云端尚未建库，请先在一端选择初始书签文件。');
   check(names.length<=50000,'同步记录超过 50,000 条，请先备份。');
   const events=new Map();
-  let first,updatedAt=0;
+  let first,baseName,updatedAt=0;
   for(const name of names) {
     check(filePattern.test(name)&&(name===seedName||await fileName(files[name])===name),'文件校验失败，已暂停。');
     const event=await decrypt(key,files[name]);
@@ -335,6 +434,11 @@ export async function materialize(key,files) {
       check(event.lib===initial.lib);
       check(!first&&name===seedName,'发现不同的初始库，已保留全部副本。请核对云端应用和备份。');
       first=initial;
+      baseName=name;
+    } else if(event.kind==='checkpoint') {
+      check(!first&&name!==seedName,'发现不同的初始库，已保留全部副本。请核对云端应用和备份。');
+      first=event;
+      baseName=name;
     } else {
       check(name!==seedName&&['add','change'].includes(event.kind)&&uuid.test(event.id),invalid);
       check(!events.has(event.id)||json(events.get(event.id))===json(event),'发现标识相同但内容不同的操作。');
@@ -342,7 +446,9 @@ export async function materialize(key,files) {
     }
   }
   check(first,'缺少初始库，已暂停。');
-  const library=new Library(first.tree);
+  const packed=first.kind==='checkpoint';
+  const library=packed?thawLibrary(first):new Library(first.tree);
+  if(packed)for(const id of events.keys())check(!library.records.has(id)&&!library.pending.has(id),invalid);
   const {ordered,heads}=schedule(events,[...library.records.keys()]);
   for(const {id,change:c} of ordered)if(c?.action==='resolve') {
     const group=decisionKey(c);
@@ -355,8 +461,8 @@ export async function materialize(key,files) {
     check(e.lib===first.lib,'云端有其他收藏库的记录。');
     await library.replay(e);
   }
-  const revision=await fingerprint([await digest(files[seedName]),names]);
-  return {...await library.result(),library,revision,lib:first.lib,heads,updatedAt};
+  const revision=await fingerprint([await digest(files[baseName]),names]);
+  return {...await library.result(),library,revision,lib:first.lib,heads,updatedAt,...(packed?{meta:first.meta}:{})};
 }
 
 function safeDestination(model,parentId,title,url,prior) {

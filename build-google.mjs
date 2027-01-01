@@ -12,7 +12,7 @@ async function source(path) {
 }
 export async function buildGoogle(output=join(root,'google-extension')) {
   const bundle=manifest({service_worker:'background.js',type:'module'});
-  bundle.version='0.10.0';
+  bundle.version='0.11.0';
   bundle.permissions.push('bookmarks');
   bundle.name='书签桥 · Google Drive';
   bundle.action.default_title='打开书签桥 · Google Drive';
@@ -26,12 +26,13 @@ export async function buildGoogle(output=join(root,'google-extension')) {
     files.set(file,await source('shared/public/'+file));
   }
   const read=async path=>(await source(path)).toString();
-  for(const file of ['native.mjs','native-check.mjs','native-io.mjs','native-diff.mjs','native-project.mjs','native-panel.js']) {
-    files.set(file,(await read('google/'+file)).replaceAll('../shared/public/engine.mjs','./engine.mjs'));
+  for(const file of ['compact.mjs','native.mjs','native-check.mjs','native-io.mjs','native-diff.mjs','native-project.mjs','native-panel.js']) {
+    files.set(file,(await read('google/'+file)).replaceAll('../shared/public/','./'));
   }
   files.set('style.css',await read('shared/public/style.css')+'\n'+await read('google/native.css'));
   files.set('background.js',await read('shared/public/background.js')+'\n'+await read('google/native-background.js'));
   const app=(await read('shared/public/app.js'))
+    .replace("$('backup').textContent = '已留存 '","$('backup').textContent = state.snapshotRevision ? '云端快照 · 第 '+ state.snapshotRevision +' 版' : '已留存 '")
     .replace("const label = {saved:","const label = {attention:'待核对',saved:")
     .replace("if (state.sandbox) lines.push", "if(state.nativeError)lines.push(node('p',state.nativeError+' 请打开原生书签设置。'));\n  if (state.sandbox) lines.push")
     .replace("  state = next;", "  state = next;\n  document.dispatchEvent(new CustomEvent('native-state',{detail:state}));")

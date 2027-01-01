@@ -1,9 +1,10 @@
-import {collect,project,previewBinding,activate,stopBinding,reviewBatch,beforeFiles} from './native.mjs';
+import {syncDrive} from './compact.mjs';
+import {keepBaselines,collect,project,previewBinding,activate,stopBinding,reviewBatch,beforeFiles} from './native.mjs';
 import {selfCheck} from './native-check.mjs';
 import {check,digest,importKey,plan,materialize,encrypt,decrypt,seedName} from './engine.mjs';
 import {readPair,createDrive} from './gdrive.mjs';
 import {parseBookmarkHtml} from './audit-html.mjs';
-import {empty,readStore,writeStore,exclusive,initialFiles,stageLocal,reconcile,backupText,readBackup} from './store.mjs';
+import {empty,readStore,writeStore,exclusive,initialFiles,stageLocal,backupText,readBackup} from './store.mjs';
 
 const isReady=state=>!!(state?.key&&state?.data&&(state.demo||state.pair));
 const pendingCount=data=>Object.keys(data.files).filter(name=>!data.confirmed[name]).length;
@@ -30,7 +31,7 @@ async function view(s) {
   const {tree,revision,recent,issues,updatedAt,trash,disputes}=await modelFor(s);
   const pending=pendingCount(s.data);
   return {setup:false,locked:false,demo:!!s.demo,sandbox:s.sandbox===true,revision,tree,recent,updatedAt,
-    backupCount:Object.keys(s.data.files).length,conflicts:issues.length+disputes.length,issues,trash,disputes,
+    snapshotRevision:s.data.head?.revision??0,backupCount:Object.keys(s.data.files).length,conflicts:issues.length+disputes.length,issues,trash,disputes,
     cloud:s.demo?'saved':s.native?.error?'attention':pending?'pending':s.data.error?'offline':'saved',
     message:s.demo?'示例只保存在当前浏览器，不会上传。':s.data.error||(pending?'有 '+pending+' 条加密记录在本机等待上传。':''),
     native:!!s.native,nativeError:s.native?.error||'',nativeReview:!!s.native?.review,
@@ -81,8 +82,11 @@ async function runSync(s,{background=false,event=false,approved}={}) {
   const needed=pendingCount(s.data)||s.data.error||Date.now()-s.data.lastSuccess>=45000;
   if(!background||needed) {
     try {
-      const data=await reconcile(s.data,s.key,await driveFor(s));
-      if(Object.keys(data.files).length!==Object.keys(s.data.files).length)s.tag=crypto.randomUUID();
+      const data=await syncDrive(s.data,s.key,await driveFor(s),{
+        sandbox:s.sandbox===true,persist:()=>writeStore(s)
+      });
+      await keepBaselines(s,data);
+      if(JSON.stringify(Object.keys(data.files).sort())!==JSON.stringify(Object.keys(s.data.files).sort()))s.tag=crypto.randomUUID();
       s.data=data;
     } catch (e) {
       s.data.error=e instanceof TypeError?'连接未完成，已保留本机副本。':e.message||'同步暂不可用。';
@@ -214,11 +218,24 @@ export async function setup({pair:pairFile,key:file,seed:source,demo=false,sandb
     try {
       // 多端同时首登时，只有一个条件写入能成功。其他端直接加入先建成的测试库。
       let createdSeed;
-      if(sandbox&&!(await remote.list()).length) {
+      let catalogue=await remote.catalogue();
+      if(sandbox&&!catalogue.snapshot?.revision&&!catalogue.items.length) {
         const initial=await initialFiles(key,demoTree);
-        if((await remote.put(seedName,initial[seedName])).created) createdSeed=initial[seedName];
+        if(catalogue.snapshot) {
+          try {
+            const data=await syncDrive({...s.data,files:initial},key,remote,{catalogue,sandbox,joining:true});
+            return view(await save(s,data));
+          }catch(e) {
+            catalogue=await remote.catalogue();
+            if(!catalogue.snapshot?.revision)throw e;
+          }
+        }else {
+          if((await remote.put(seedName,initial[seedName])).created)createdSeed=initial[seedName];
+          catalogue=undefined;
+        }
       }
-      const data=await reconcile(s.data,key,remote,{
+      const data=await syncDrive(s.data,key,remote,{
+        catalogue,sandbox,persist:()=>writeStore(s),
         joining:!prev?.data,
         checkpoint:async partial=>{
           await save(s,{...s.data,...partial});live=true;
