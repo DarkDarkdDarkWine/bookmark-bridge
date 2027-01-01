@@ -1,0 +1,20 @@
+    <form id="setupForm" hidden>
+      <label>Google Drive 配对文件<input type="file" id="pair" required accept=".bbpair"></label>
+      <small>选择从自己云端脚本取得的「书签桥.bbpair」。不要使用他人提供的文件。</small>
+      <label>本机密钥<input type="file" id="key" required accept=".key"></label>
+      <small>两端选同一把 32 字节密钥。密钥留在本机，不上传到网盘。</small>
+      <label id="sandboxLabel"><input type="checkbox" id="sandbox">用示例进行 Google Drive 联机测试</label>
+      <small id="sandboxHint" hidden>请用测试密钥。测试库只上传加密示例，退出后云端保留测试记录。请勿添加个人收藏。</small>
+      <div id="initial">
+        <label>首次建库文件（可选）<input type="file" id="seed" accept=".html,.htm,.bbcloud"></label>
+        <small>仅在第一端选择 HTML 或加密备份 .bbcloud。连接已有库时留空。</small>
+      </div>
+      <button id="connect" class="primary" type="submit">预览连接</button>
+      <button id="demo" class="secondary" type="button">试用示例</button>
+      <small>试用示例只保存在当前浏览器，不联网。</small>
+    </form>
+    <section id="auth" hidden>
+      <p id="seedSummary" hidden></p>
+      <button type="button" id="proceed" class="primary">确认连接</button>
+      <button type="button" id="cancelSetup" class="secondary">返回修改</button>
+    </section>

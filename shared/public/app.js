@@ -1,6 +1,7 @@
 import {getState, preview, add, sync, setup, lock, backup} from './client.mjs';
 
 const $ = id => document.getElementById(id);
+const google = !!$('pair');
 const node = (tag, text, cls) => {
   const el = document.createElement(tag);
   if (text != null) el.textContent = text;
@@ -461,7 +462,7 @@ function status() {
   $('status').title = state.updatedAt ? '收藏更新时间　' + new Date(state.updatedAt).toLocaleString('zh-CN') : '';
   $('sync').hidden = !!state.demo;
   $('downloadBackup').hidden = !!(state.demo || state.sandbox);
-  $('lockLabel').textContent = state.demo ? '退出示例' : state.sandbox ? '退出联机测试' : '断开本机登录';
+  $('lockLabel').textContent = state.demo ? '退出示例' : state.sandbox ? '退出联机测试' : '断开本机连接';
   $('lock').title = state.demo ? '回到初始设置' : state.sandbox ? '移除本机测试缓存和授权，保留云端测试记录' : '保留本机加密缓存和云端收藏';
   $('backup').textContent = '已留存 ' + (state.backupCount ?? 0) + ' 条加密记录' + (state.demo ? ' · 不上传' : '');
   const warning = failure || (offline ? '网络已断开，当前显示本机缓存。' : state.demo ? '' : state.message);
@@ -489,7 +490,8 @@ function setupMode() {
   $('sandboxHint').hidden = !sandbox;
   $('initial').hidden = $('seed').disabled = sandbox || locked;
   if ($('seed').disabled) $('seed').value = '';
-  $('connect').textContent = sandbox ? '连接 OneDrive 测试库' : '连接 OneDrive';
+  $('connect').textContent = google ? (sandbox ? '预览测试库连接' : '预览连接') :
+    sandbox ? '连接 OneDrive 测试库' : '连接 OneDrive';
 }
 $('sandbox').onchange = setupMode;
 function update(next) {
@@ -500,7 +502,9 @@ function update(next) {
   $('library').hidden = !ready();
   if (!ready()) {
     $('gateTitle').textContent = state.locked ? '重新连接收藏' : '连接你的收藏';
-    $('gateNote').textContent = state.locked ? '本机加密缓存仍在。请使用原应用 ID 和密钥重新连接。' :
+    $('gateNote').textContent = google ? (state.locked ? '本机缓存仍在，请选择原配对文件和密钥。' :
+      '通过自己的 Google Drive 在 Edge 和 Chrome 之间自动同步。浏览器原生书签保持不变。') :
+      state.locked ? '本机加密缓存仍在。请使用原应用 ID 和密钥重新连接。' :
       '登录一次后，扩展会在后台直接同步 OneDrive。三端共用同一份收藏，原生书签保持不变。';
     setupMode();
     $('setupForm').hidden = false;
@@ -606,13 +610,33 @@ async function connect(demo) {
   note('gateError');
   try {
     const options = demo ? {demo:true} : {
-      clientId:$('clientId').value.trim(), key:$('key').files[0], sandbox:$('sandbox').checked,
+      ...(google ? {pair:$('pair').files[0]} : {clientId:$('clientId').value.trim()}),
+      key:$('key').files[0], sandbox:$('sandbox').checked,
       seed:$('seed').disabled ? undefined : $('seed').files[0]
     };
-    if (!demo && options.key?.size !== 32) throw Error('请选择 32 字节的 Mac.key 本机密钥。');
+    if (!demo && options.key?.size !== 32) throw Error('请选择 32 字节的本机密钥文件。');
     $('gateTitle').textContent = demo ? '正在载入示例…' : '正在准备连接…';
     const task = await setup(options);
-    if (!demo) {
+    if (!demo && google) {
+      $('gateTitle').textContent = options.sandbox ? '核对 Google Drive 测试库' : '核对 Google Drive 收藏库';
+      $('setupForm').hidden = true;
+      note('seedSummary', task.seedSummary);
+      $('auth').hidden = false;
+      $('proceed').textContent = options.sandbox ? '确认连接测试库' : '确认连接收藏库';
+      const confirmed = await new Promise(resolve => {
+        $('proceed').onclick = () => resolve(true);
+        $('cancelSetup').onclick = () => resolve(false);
+        $('cancelSetup').focus();
+      });
+      $('proceed').onclick = $('cancelSetup').onclick = null;
+      $('auth').hidden = true;
+      if (!confirmed) {
+        $('gateTitle').textContent = state.locked ? '重新连接收藏' : '连接你的收藏';
+        $('setupForm').hidden = false;
+        return;
+      }
+      $('gateTitle').textContent = '正在连接 Google Drive…';
+    } else if (!demo) {
       const dest = address(task.url);
       if (dest?.protocol !== 'https:' || dest.port ||
           !['microsoft.com','www.microsoft.com','login.microsoftonline.com','login.live.com'].includes(dest.hostname)) {
@@ -634,8 +658,10 @@ async function connect(demo) {
     note('gateError', e.message || '未能连接，请重试。');
   } finally {
     $('auth').hidden = true;
-    $('deviceCode').textContent = '';
-    $('loginLink').removeAttribute('href');
+    if (!google) {
+      $('deviceCode').textContent = '';
+      $('loginLink').removeAttribute('href');
+    }
     note('seedSummary');
     $('setupForm').inert = false;
     authorizing = false;

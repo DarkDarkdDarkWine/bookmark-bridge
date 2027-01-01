@@ -18,7 +18,7 @@ const backgrounds = {
   Safari: {scripts:['background.js'], persistent:false, type:'module'}
 };
 
-function manifest(background) {
+export function manifest(background) {
   return {
     manifest_version:3,
     name:'书签桥 · 云同步',
@@ -38,7 +38,7 @@ function manifest(background) {
 }
 
 // 根据收藏页的 32 × 32 徽标生成 PNG，构建不读取系统字体或外部资源。
-function icon(size) {
+export function icon(size) {
   const stride = 1 + size*4;
   const raw = Buffer.alloc(size*stride);
   const green = [20,112,93], paper = [239,251,238], mint = [149,226,187];
@@ -73,7 +73,7 @@ function icon(size) {
     chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]);
 }
 
-async function directory(path) {
+export async function directory(path) {
   await mkdir(path,{recursive:true});
   if (!(await lstat(path)).isDirectory()) throw new Error('云同步构建目录无效。');
 }

@@ -54,3 +54,9 @@ private/
 !/shared/public/index.html
 
 *.bbcloud
+
+# Google Drive 本地构建和设备配对文件
+/google-extension/
+*.bbpair
+!/google/appsscript.json
+!/google/setup.html

@@ -1,0 +1,50 @@
+import {lstat,readFile,readdir,writeFile} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {directory,icon,manifest} from './build-cloud.mjs';
+
+const root=fileURLToPath(new URL('.',import.meta.url));
+const sites=['https://script.google.com','https://script.googleusercontent.com'];
+async function source(path) {
+  const file=join(root,path);
+  if (!(await lstat(file)).isFile()) throw Error('构建输入文件无效。');
+  return readFile(file);
+}
+export async function buildGoogle(output=join(root,'google-extension')) {
+  const bundle=manifest({service_worker:'background.js',type:'module'});
+  bundle.version='0.9.0';
+  bundle.name='书签桥 · Google Drive';
+  bundle.action.default_title='打开书签桥 · Google Drive';
+  bundle.description='通过自己的 Google Drive 在 Edge 和 Chrome 之间自动同步加密收藏，不修改原生书签。';
+  bundle.host_permissions=sites.map(site=>site+'/*');
+  const policy=bundle.content_security_policy;
+  policy.extension_pages=policy.extension_pages.replace(/connect-src [^;]+$/,'connect-src '+sites.join(' '));
+  const files=new Map([['manifest.json',JSON.stringify(bundle,null,2)+'\n']]);
+  for (const [n,file] of Object.entries(bundle.icons)) files.set(file,icon(Number(n)));
+  for (const file of ['app.js','style.css','background.js','gdrive.mjs','engine.mjs','records.mjs']) {
+    files.set(file,await source('shared/public/'+file));
+  }
+  const store=(await source('shared/public/store.mjs')).toString();
+  if (!store.includes("'bookmark-bridge-cloud-1'")) throw Error('无法隔离本机数据库。');
+  files.set('store.mjs',store.replace("'bookmark-bridge-cloud-1'","'bookmark-bridge-google-1'"));
+  files.set('audit-html.mjs',await source('extension/audit-html.mjs'));
+  files.set('client.mjs',await source('google/client.mjs'));
+  const template=(await source('shared/public/index.html')).toString();
+  const start=template.indexOf('    <form id="setupForm"'),end=template.indexOf('    <p id="gateError"');
+  if (start<0 || end<start) throw Error('缺少收藏页连接表单。');
+  const page=template.slice(0,start).replace('书签桥 · 共享收藏','书签桥 · Google Drive')
+    .replace('在三个浏览器里','在 Edge 和 Chrome 里')+(await source('google/setup.html'))+template.slice(end);
+  files.set('index.html',page);
+  await directory(output);
+  for (const entry of await readdir(output,{withFileTypes:true})) {
+    if (!entry.isDirectory()||entry.name!=='Chromium') throw Error('发现多余构建目录或文件。');
+  }
+  const dir=join(output,'Chromium');
+  await directory(dir);
+  for (const entry of await readdir(dir,{withFileTypes:true})) {
+    if (!entry.isFile()||!files.has(entry.name)||(await lstat(join(dir,entry.name))).nlink!==1)
+      throw Error('扩展目录中有未识别文件或链接。');
+  }
+  for(const [file,data] of files) await writeFile(join(dir,file),data);
+}
+if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) await buildGoogle();

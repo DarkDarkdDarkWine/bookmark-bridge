@@ -68,16 +68,16 @@ export async function reconcile(data,key,remote,{joining=false,checkpoint=async(
   const files={...data.files},confirmed={...data.confirmed};
   if(joining) {
     check(!Object.keys(confirmed).length);
-    check(!items.size||!Object.keys(files).length,'OneDrive 已有书签库。请取消选择初始文件，重新连接。');
+    check(!items.size||!Object.keys(files).length,'云端已有书签库。请取消选择初始文件，重新连接。');
   }
   // 先确认云端的初始库属于当前客户端，才允许写入其他记录，或在本机留下自动续传队列。
   // 首次上传未确认便断线时，下一次登录必须重新选文件或直接加入已建成的库。
   if(files[seedName]&&!items.has(seedName)&&!confirmed[seedName]) {
-    check(!items.size,'云端缺少初始库。请先检查 OneDrive 应用文件夹。');
+    check(!items.size,'云端缺少初始库。请先检查 网盘应用文件夹。');
     await materialize(key,files);
     await remote.put(seedName,files[seedName]);
     items=catalogue(await remote.list());
-    check(items.has(seedName),'等待 OneDrive 确认建库，请稍后连接。');
+    check(items.has(seedName),'等待网盘 确认建库，请稍后连接。');
   }
   for(const name of Object.keys(confirmed)) check(files[name]&&items.has(name),missing);
   if(confirmed[seedName])check(JSON.parse(confirmed[seedName])[0]===items.get(seedName)?.id,
@@ -101,7 +101,7 @@ export async function reconcile(data,key,remote,{joining=false,checkpoint=async(
     const after=catalogue(await remote.list());
     for(const name of pending) {
       const item=after.get(name);
-      check(item&&await download(remote,item)===files[name],'等待 OneDrive 回读确认。已保留本机副本。');
+      check(item&&await download(remote,item)===files[name],'等待网盘 回读确认。已保留本机副本。');
       confirmed[name]=confirmedTag(item);
     }
     for(const name of Object.keys(confirmed))check(after.has(name),missing);

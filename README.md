@@ -1,4 +1,14 @@
-# 书签桥 · 云同步 0.8.0
+# 书签桥 · Google Drive 0.9.0
+
+Edge 和 Chrome 共用插件收藏页，通过自己账号里的 Google Apps Script 同步加密记录。支持双向新增、修改、移动、调序、回收站、还原和冲突处理，无需本机服务。原生星标、手机 Edge 和 Safari 暂不接入此版本。
+
+**先使用独立的联机测试库。** 正式库的删除会同步到另一端。部署的脚本可由公网请求，须通过配对签名才能访问 Drive 中的加密记录。不要共享配对文件或本机密钥。
+
+[安装、部署、配对、联机验证与恢复](docs/google-drive.md)
+
+运行 `node build-google.mjs` 生成 `google-extension/Chromium`。运行 `node --test` 执行测试。
+
+## OneDrive 版 0.8.0
 
 Edge、Chrome 和 Safari 的**插件收藏页**共享一份收藏库。三端都能新增、改名、修改网址、移动、手动排序、删除和还原。每次在发起端预览并确认，扩展再直接通过个人 OneDrive 同步加密记录，无需本机服务。
 
