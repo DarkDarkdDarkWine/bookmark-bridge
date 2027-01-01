@@ -1,7 +1,7 @@
 import {apply,preview} from './receiver.mjs';
-import {seal,unseal,checkHead,hash,sealBackup} from './packet.mjs';
+import {seal,unseal,checkHead,checkScope,hash,sealBackup} from './packet.mjs';
 import {entries, totals} from './native.mjs';
-import {readCurrent} from './audit-data.mjs';
+import {selectLive} from './live-scope.mjs';
 
 const $ = id=>document.getElementById(id);
 const storage=chrome.storage.local;
@@ -42,18 +42,32 @@ async function file(id) {
   }
   return new Uint8Array(await chosen.arrayBuffer());
 }
+async function selectedScope() {
+  const chosen=$('scopeFile').files[0];
+  if(!chosen) return null;
+  if (chosen.size>8*1024*1024) throw new Error('范围文件过大。');
+  let scope;
+  try { scope=JSON.parse(await chosen.text()); } catch { throw new Error('无法读取范围，请选择本机 Edge-scope.json。'); }
+  if(scope?.format!=='bookmark-bridge/mac-scope/1') throw new Error('请选择 Edge-scope.json 范围文件。');
+  return scope;
+}
 async function source() {
-  const tree=readCurrent(await chrome.bookmarks.getTree());
-  if(entries(tree).some(n=>n.folder && /^书签桥\s*·\s*Edge/.test(n.title))) throw new Error('发现接收目录可能已回流，已暂停发布。请检查其他同步工具。');
-  const signature=await hash(JSON.stringify(tree));
   const key=await file('key'), keyId=await hash(key);
   const prior=(await storage.get('macPublisher')).macPublisher;
   if(prior && prior.keyId!==keyId) throw new Error('与原发布密钥不符，已暂停。');
-  return {tree,signature,keyId,key,prior};
+  const {tree,binding}=await selectLive(await chrome.bookmarks.getTree(),await selectedScope(),prior?.binding);
+  const signature=await hash(JSON.stringify([tree,binding]));
+  return {tree,signature,keyId,key,prior,binding};
 }
 async function receive() {
   const packet=await unseal(await file('packet'),await file('key'));
-  checkHead((await storage.get('macHead')).macHead,packet);
+  const head=(await storage.get('macHead')).macHead;
+  const scope=await selectedScope();
+  const scopeId=scope?await hash(JSON.stringify(scope)):head?.scopeId;
+  if(!scopeId) throw new Error('首次接收请先选择本机的 Edge-scope.json 范围文件。');
+  if(head?.scopeId && head.scopeId!==scopeId) throw new Error('收藏范围发生变化，已暂停接收。');
+  checkScope(scopeId,packet);
+  checkHead(head,packet);
   if(entries(packet.tree).some(n=>n.folder && /^书签桥\s*·\s*Edge/.test(n.title))) throw new Error('发现可能回流的目录，已暂停。');
   return packet;
 }
@@ -102,15 +116,19 @@ function render(plan,revision) {
   $('decision').hidden=!plan.selected.length;
   $('review').hidden=false;
 }
-for(const id of ['key','packet']) $(id).onchange=clear;
+for(const id of ['key','packet','scopeFile']) $(id).onchange=clear;
 $('confirm').onchange=()=>{$('apply').disabled=!$('confirm').checked;};
 $('sourceCheck').onchange=()=>{$('publish').disabled=!$('sourceCheck').checked;};
 
 const edge=/\bEdg\//.test(navigator.userAgent);
 const chromeMac=/\bChrome\//.test(navigator.userAgent) && !edge && !/\bOPR\//.test(navigator.userAgent);
+if(edge || chromeMac) {
+  const state=await storage.get(['macPublisher','macHead']);
+  if(edge?state.macPublisher?.binding:state.macHead?.scopeId) $('scopeHint').textContent='此配置已绑定收藏范围，无需再次选择。范围不一致时将暂停。';
+}
 if(edge) {
   $('title').textContent='发布 Edge 收藏';
-  $('intro').textContent='只读取此配置的书签。加密快照保留名称、网址和文件夹结构，供 Chrome 和 Safari 分别核对。';
+  $('intro').textContent='仅发布指定的收藏夹栏入口。新增顶层项和其他收藏夹不会加入快照。';
   $('route').textContent='Edge　→　OneDrive';
   $('source').hidden=false;
   handle('scan',async()=>{
@@ -119,17 +137,22 @@ if(edge) {
     const stats=totals(tree);
     const skipped=entries(tree).filter(n=>n.url==='').length;
     checked={signature,keyId};
-    $('sourceSummary').textContent=stats.folders+' 个文件夹，'+(stats.books-skipped)+' 条 HTTP(S) 书签，隐藏 '+skipped+' 条不支持的网址。'+
+    $('included').replaceChildren(...tree[0].children.map(n=>{
+      const li=document.createElement('li');
+      li.textContent=n.title+'　·　'+(n.children?'文件夹，'+totals(n.children).books+' 条':'独立书签');
+      return li;
+    }));
+    $('sourceSummary').textContent=tree[0].children.length+' 个入口，'+(stats.folders-1)+' 个文件夹，'+(stats.books-skipped)+' 条 HTTP(S) 书签，隐藏 '+skipped+' 条不支持的网址。'+
       (prior?.signature===signature?'与上次下载内容相同，无需再次发布。':'');
     $('sourceReady').hidden=false;
   });
   handle('publish',async()=>{
-    const {tree,signature,keyId,key,prior}=await source();
+    const {tree,signature,keyId,key,prior,binding}=await source();
     if(!$('sourceCheck').checked || signature!==checked?.signature || checked.keyId!==keyId) throw new Error('书签或密钥变化，请重新核对。');
     const revision=Date.now();
     if(prior?.revision>=revision) throw new Error('请核对本机时间。');
-    const bytes=await seal(tree,key,revision);
-    await storage.set({macPublisher:{signature,keyId,revision}});
+    const bytes=await seal(tree,key,revision,binding.scopeId);
+    await storage.set({macPublisher:{signature,keyId,revision,binding}});
     download('Edge-'+revision+'.bbx',bytes);
     clear();message('已请求下载加密快照。请确认文件保存在 OneDrive 的书签桥专用目录。');
   });
@@ -146,11 +169,11 @@ if(edge) {
     render(plan,packet.revision);
   });
   handle('apply',async()=>{
-    const {tree,revision,digest,keyId}=await receive();
+    const {tree,revision,digest,keyId,scopeId}=await receive();
     if(!$('confirm').checked || !review || digest!==review.digest) throw new Error('请重新核对快照。');
     const plan=await preview(chrome,tree);
     if(plan.token!==review.token) throw new Error('预览已过期，请重新检查差异。');
-    await storage.set({macHead:{revision,digest,keyId}});
+    await storage.set({macHead:{revision,digest,keyId,scopeId}});
     const {added}=await apply(chrome,tree,review.token);
     clear();
     message('已备份并新增 '+added+' 条书签。所有原有书签均通过复查。');

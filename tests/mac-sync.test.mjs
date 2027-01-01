@@ -13,7 +13,8 @@ const a={title:'电影 & <世界> "旅行"',url:'https://example.org/doc?q=1&mod
 const b={title:'原有',url:'https://example.org/home'};
 const folder=(title,...children)=>({title,children});
 const source=[a,b];
-const sourceHtml=nativeFile(source,'研究');
+const toolbar=(items)=>nativeFile([folder('研究',...items),folder('排除项',{title:'范围外',url:'https://excluded.test/'})],'收藏夹栏').replace('<H3>','<H3 PERSONAL_TOOLBAR_FOLDER="true">');
+const sourceHtml=toolbar(source);
 const targetHtml=nativeFile([b],'原收藏');
 async function env(t) {
   const dir=await mkdtemp(join(await realpath(tmpdir()),'bridge-mac-test-'));
@@ -24,6 +25,8 @@ async function env(t) {
   await writeFile(edge,sourceHtml);await writeFile(target,targetHtml);
   const api=workspace(local);
   await api.init();
+  await assert.rejects(api.publish(edge,cloud),/同步范围/);
+  await api.scope(edge,'1');
   const {packet}=await api.publish(edge,cloud);
   return {api,local,cloud,edge,target,packet,after};
 }
@@ -63,7 +66,7 @@ for (const browser of ['Chrome','Safari']) {
     const issued=await api.issue(planned.dir);
     const html=await readFile(issued.file,'utf8');
     const batch=parseSafariHtml(html);
-    assert.deepEqual(batch,[folder(issued.folder,folder('其他书签',folder('研究',a)))]);
+    assert.deepEqual(batch,[folder(issued.folder,folder('书签栏',folder('研究',a)))]);
     await assert.rejects(api.issue(planned.dir));
     await assert.rejects(api.prepare(browser,packet,target));
     assert.equal((await api.verify(planned.dir,target)).locked,true);
@@ -87,7 +90,7 @@ test('预览后文件变化、出现回流目录和过期版本不能签发',asy
   await assert.rejects(api.issue(p.dir),/文件已变/);
   await writeFile(edge,nativeFile([a],'书签桥 · Edge 1234'));
   await assert.rejects(api.publish(edge,cloud),/回流/);
-  await writeFile(edge,nativeFile([a],'不同目录'));
+  await writeFile(edge,toolbar([a]));
   await api.publish(edge,cloud);
   await assert.rejects(api.prepare('Chrome',packet,target),/旧于/);
 });
@@ -135,4 +138,22 @@ test('加密写前备份跨工具可恢复，误选来源包、重复生成与�
   assert.equal(res.skipped,1);
   assert.deepEqual(await api.restore(file),res);
   assert.deepEqual(parseSafariHtml(await readFile(res.output,'utf8')),[folder(res.folder,folder('其他',a,b))]);
+});
+
+test('本机范围不可静默重置。只发布选中的收藏夹栏入口，跳过范围外的变化',async t=>{
+  const {api,packet,edge,cloud,local,target}=await env(t);
+  const key=await readFile(join(local,'Mac.key'));
+  const decoded=await unseal(await readFile(packet),key);
+  assert.deepEqual(decoded.tree,[folder('书签栏',folder('研究',a,b))]);
+  const same=await api.scope(edge,'1');
+  assert.equal(same.excluded,1);
+  await assert.rejects(api.scope(edge,'2'),/未覆盖/);
+  const old=join(local,'full.bbx');
+  await writeFile(old,await seal(parseBookmarkHtml(sourceHtml),key));
+  await assert.rejects(api.prepare('Chrome',old,target),/全库/);
+  await writeFile(edge,sourceHtml.replace('范围外','其他名称'));
+  assert.equal((await api.publish(edge,cloud)).reused,true);
+  await rm(same.file);
+  await assert.rejects(api.publish(edge,cloud),/同步范围/);
+  await assert.rejects(api.prepare('Safari',packet,target),/同步范围/);
 });

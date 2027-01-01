@@ -7,7 +7,8 @@ import {randomUUID} from 'node:crypto';
 import {parseBookmarkHtml} from '../extension/audit-html.mjs';
 import {readCurrent} from '../extension/audit-data.mjs';
 import {readSafari} from './safari.mjs';
-import {checkHead, generateKey, seal, unseal, hash, project, openBackup} from './packet.mjs';
+import {makeScope,applyScope} from './scope.mjs';
+import {checkScope,checkHead, generateKey, seal, unseal, hash, project, openBackup} from './packet.mjs';
 import {planDelta,remember} from './plan.mjs';
 import {nativeFile, previewPage, totals, verifyNative, entries} from './native.mjs';
 
@@ -38,7 +39,7 @@ function targetName(browser) {
 const packed = data => JSON.stringify(data);
 const fingerprint = data => hash(packed(data));
 const nowLabel = () => new Date().toLocaleString('zh-CN');
-const headOf = ({keyId, revision, digest}) => ({keyId,revision,digest});
+const headOf = ({keyId, revision, digest,scopeId}) => ({keyId,revision,digest,scopeId});
 function noLoop(source) {
   if (entries(source).some(n=>n.folder && /^书签桥\s*·\s*Edge/.test(n.title))) {
     throw new Error('Edge 中出现接收目录，可能发生同步回流。暂停发布，保留现场核对。');
@@ -86,10 +87,42 @@ export function workspace(root=join(homedir(),'Library','Application Support','B
       return {keyFile};
     });
   }
+  const profileFile=()=>join(root,'Edge-scope.json');
+  async function scope(input, positions) {
+    return locked(async()=>{
+      const all=await readTree('Edge',input);
+      noLoop(all);
+      const indexes=[];
+      for (const part of positions.split(',')) {
+        const m=/^([1-9]\d{0,5})(?:-([1-9]\d{0,5}))?$/.exec(part);
+        if(!m || +(m[2]??m[1])<+m[1] || +(m[2]??m[1])>100000) throw new Error('请选择从 1 开始的收藏夹栏位置，如 1-3,5。');
+        for(let i=+m[1];i<=+(m[2]??m[1]);i++){
+          if(indexes.length>=100000) throw new Error('范围过大。');
+          indexes.push(i-1);
+        }
+      }
+      const profile=await makeScope(all,indexes);
+      const selected=await applyScope(all,profile);
+      const file=profileFile(), prior=await getJson(file,null);
+      if(prior===null) await save(file,packed(profile));
+      else if (packed(prior)!==packed(profile)) throw new Error('已有不同的发布范围，未覆盖。');
+      return {file,positions,selected:totals(selected),excluded:totals(all).books-totals(selected).books};
+    });
+  }
+  async function profile() {
+    const data=await getJson(profileFile(),null);
+    if (!data) throw new Error('未配置同步范围，请先运行 scope 命令。');
+    return data;
+  }
+  async function readSource(input) {
+    const all=await readTree('Edge',input);
+    noLoop(all);
+    const data=await profile();
+    return {source:await applyScope(all,data),scopeId:await fingerprint(data)};
+  }
   async function publish(input, directory) {
     return locked(async()=>{
-      const source = await readTree('Edge',input);
-      noLoop(source);
+      const {source,scopeId}=await readSource(input);
       const localKey=await key(), signature=await fingerprint(source);
       const pub=join(root,'publisher.json'), prior=await getJson(pub,null);
       const dir=await realpath(directory);
@@ -98,10 +131,10 @@ export function workspace(root=join(homedir(),'Library','Application Support','B
         if (prior.dir!==dir) throw new Error('发布目录发生变化，请先核对。');
         const old=await unseal(await bytes(prior.file),localKey);
         if (old.digest!==prior.digest) throw new Error('上一版不完整。');
-        if (signature===prior.signature) return {packet:prior.file,reused:true,source:totals(source)};
+        if (old.scopeId===scopeId && signature===prior.signature) return {packet:prior.file,reused:true,source:totals(source)};
         if (Date.now()<=old.revision) throw new Error('本机时间倒退，请核对。');
       }
-      const data=await seal(source,localKey);
+      const data=await seal(source,localKey,Date.now(),scopeId);
       const file=join(dir,'Edge-'+randomUUID()+'.bbx');
       await save(file,data);
       const check=await unseal(await bytes(file),localKey);
@@ -113,8 +146,7 @@ export function workspace(root=join(homedir(),'Library','Application Support','B
 
   async function inspect(browser,sourceFile,targetFile) {
     await setup();
-    const source=await readTree('Edge',sourceFile);
-    noLoop(source);
+    const {source}=await readSource(sourceFile);
     const target=await readTree(targetName(browser),targetFile);
     const previous=await getState(browser);
     const plan=planDelta(source,target,previous.history);
@@ -125,6 +157,7 @@ export function workspace(root=join(homedir(),'Library','Application Support','B
   }
   async function validatePacket(file,state) {
     const packet=await unseal(await bytes(file),await key());
+    checkScope(await fingerprint(await profile()),packet);
     checkHead(state.head,packet);
     const pub=await getJson(join(root,'publisher.json'),null);
     checkHead(pub,packet);
@@ -243,7 +276,7 @@ export function workspace(root=join(homedir(),'Library','Application Support','B
       return {output,folder,skipped,restored:totals(tree),message:'仅生成副本，请在全新未登录的配置中核对，勿导入原配置。'};
     });
   }
-  return {init,publish,inspect,prepare,issue,verify,restore};
+  return {init,scope,publish,inspect,prepare,issue,verify,restore};
 }
 
 if(process.argv[1] && pathToFileURL(resolve(process.argv[1])).href===import.meta.url) {

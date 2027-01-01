@@ -16,8 +16,9 @@ test('交互助手预览、生成、模拟重导出并验证。命令行只读�
   const cloud=join(home,'cloud');await mkdir(cloud);
   const src=join(home,'s.html'),before=join(home,'before.html'),after=join(home,'after.html');
   const a={title:'甲',url:'https://example.test/a'},b={title:'乙',url:'https://example.test/b'};
-  await writeFile(src,nativeFile([a,b],'研究'));
+  await writeFile(src,nativeFile([a,b],'研究').replace('<H3>','<H3 PERSONAL_TOOLBAR_FOLDER="true">'));
   await writeFile(before,nativeFile([b],'旧书签'));
+  await api.scope(src,'1-2');
   const {packet}=await api.publish(src,cloud);
   const child=spawn(process.execPath,[fileURLToPath(new URL('../mac/safari-guide.mjs',import.meta.url))],{env:{...process.env,HOME:home}});
   t.after(()=>child.kill());

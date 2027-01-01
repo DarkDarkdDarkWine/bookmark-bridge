@@ -64,13 +64,13 @@ async function decrypt(input, key, header) {
   return JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(data));
 }
 
-export function seal(tree, key, revision = Date.now()) {
-  return encrypt({revision,tree:project(tree)},key,header);
+export function seal(tree, key, revision = Date.now(), scopeId = null) {
+  return encrypt({revision,tree:project(tree),scopeId},key,header);
 }
 export async function unseal(input, key) {
-  const {revision, tree} = await decrypt(input,key,header);
+  const {revision, tree, scopeId = null} = await decrypt(input,key,header);
   if (!Number.isSafeInteger(revision) || revision <= 0 || revision > Date.now() + 300000) throw new Error('快照时间异常。');
-  return {revision, tree:project(tree), keyId:await hash(key), digest:await hash(input)};
+  return {revision, scopeId, tree:project(tree), keyId:await hash(key), digest:await hash(input)};
 }
 
 export function sealBackup(backup,key) {
@@ -87,5 +87,12 @@ export function checkHead(last, next) {
   if (last.keyId !== next.keyId) throw new Error('密钥与已绑定来源不一致。');
   if (next.revision < last.revision || (next.revision === last.revision && next.digest !== last.digest)) {
     throw new Error('快照旧于已确认版本或同一版本出现不同内容。');
+  }
+}
+
+export function checkScope(expected,packet) {
+  if (!/^[a-f0-9]{64}$/.test(expected) || packet.scopeId!==expected ||
+      packet.tree.length!==1 || packet.tree[0].title!=='书签栏' || !packet.tree[0].children?.length) {
+    throw new Error('请使用同一收藏范围发布的新版快照。旧版全库快照已停用。');
   }
 }

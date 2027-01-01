@@ -13,3 +13,6 @@ summary{cursor:pointer;font-weight:600}
 #rows tr.create td:not(:first-child){color:#183c31}
 #decision{margin-top:18px}
 #summary{margin-top:0}
+#included{margin:16px 0;padding:12px 15px 12px 38px;columns:2;column-gap:36px;background:#f5f8f6;border-radius:10px;line-height:1.9;font-size:14px}
+#included li{break-inside:avoid;overflow-wrap:anywhere}
+@media(max-width:700px){#included{columns:1}}
