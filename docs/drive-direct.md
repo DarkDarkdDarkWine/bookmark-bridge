@@ -10,6 +10,17 @@
 | Chrome 直连测试 | 需要开发者在 Google Cloud 为扩展 ID 配置 OAuth 客户端。须在独立配置中实测授权、续期、建库和跨设备同步 |
 | Edge 直连 | 尚未提供联网包。现有脚本版的双向同步不受影响 |
 
+## 已验证的范围
+
+| 测试方式 | 结果 |
+| --- | --- |
+| 本机 Node.js 22 完整测试 | 322 项通过。包含重复网址、离线编辑、首次建库丢失回执、限流重试、批量删除保护和备份恢复 |
+| [隔离构建与跨平台测试](https://github.com/DarkDarkdDarkWine/bookmark-bridge/actions/runs/53171492343) | Windows 与 macOS 工作流使用临时 Chromium 配置。以链接中的各平台结果为准 |
+| Mac 上 Chrome for Testing 149 与 Microsoft Edge 159 | 使用真实书签 API，Google 授权和 Drive 由测试程序模拟。确认前不写入，空端接入成功。双向改名后重复拉取无副本。关闭两个收藏页再改名，Edge 下一次后台定时检查收到变更 |
+| 待验证 | Google 签发的真实访问令牌及到期续期、真实 Drive 文件创建和跨设备读写、Edge 的长期授权方式 |
+
+这些结果仅覆盖开发分支的合成环境。[演示截图](store-media/01-library.png)中不含个人书签。
+
 ## 使用流程
 
 1. 第一次测试请新建一个浏览器配置，关闭品牌账号的书签同步，不安装其他同步扩展。使用合成的 HTTP(S) 书签，可以把同一网址分别放进两个文件夹。先用浏览器导出 HTML 备份。
@@ -50,7 +61,7 @@ node build-store.mjs edge offline
 ### 仅开发者需要做的 Chrome 测试配置
 
 1. 运行 `node tools/test-extension-id.mjs`。工具在忽略目录 `.store-local` 生成公钥和固定扩展 ID，不落盘私钥。请保留配置，重复执行不会换 ID。
-2. 开发者账号需要满足 [Google Cloud 两步验证要求](https://cloud.google.com/docs/authentication/external/mfa-requirement)。在独立 Google Cloud 项目启用 Google Drive API，配置 Google Auth Platform 的应用名称、支持邮箱、外部测试受众、测试账号和 `https://www.googleapis.com/auth/drive.appdata`。按 [Chrome 官方说明](https://developer.chrome.com/docs/extensions/how-to/integrate/oauth) 创建类型为 Chrome 扩展的 OAuth 客户端，填写上一步输出的 ID。无需客户端密钥。
+2. 开发者账号需要满足 [Google Cloud 两步验证要求](https://docs.cloud.google.com/docs/authentication/mfa-requirement)。在独立 Google Cloud 项目启用 Google Drive API，配置 Google Auth Platform 的应用名称、支持邮箱、外部测试受众、测试账号和 `https://www.googleapis.com/auth/drive.appdata`。按 [Chrome 官方说明](https://developer.chrome.com/docs/extensions/how-to/integrate/oauth) 创建类型为 Chrome 扩展的 OAuth 客户端，填写上一步输出的 ID。无需客户端密钥。
 3. 将客户端 ID 写入 `.store-local/chrome-test.json` 的 `clientId` 字段。执行 `node build-store.mjs chrome test`。核对 `store-build/chrome-test/manifest.json` 的公钥、OAuth 客户端和权限，保持配置文件在版本库外。只在独立配置中加载。
 4. 人工完成登录，重复上面的使用流程。合成库在两端往返验证同址、移动、重排、断网后补发、删除恢复、批量拦截、退出重开、令牌到期和撤销。记录条目数与结果即可，不记录邮箱、网址、令牌或响应正文。失败时保留备份与现场，不切换到真实收藏。
 5. 正式构建需使用商店分配的 ID 及其公钥，在同一项目另注册正式客户端。`.store-local/chrome-release.json` 包含 `itemId`、`publicKey`、`clientId`。核对控制台绑定后运行 `node build-store.mjs chrome release`。正式包不嵌入开发公钥。发布前还需完成人工验证、隐私说明托管、商店披露与审核账号准备。[商店素材](../tools/store-media/README.md) 使用离线合成数据。
