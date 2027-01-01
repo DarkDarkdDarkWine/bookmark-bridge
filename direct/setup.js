@@ -1,5 +1,5 @@
 function setupMode() {
-  const online=!!chrome.runtime.getManifest().oauth2;
+  const online=chrome.runtime.getManifest().permissions.includes('identity');
   if(!online)$('gateTitle').textContent='试用书签桥';
   $('onlineInfo').hidden=!online;
   $('offlineInfo').hidden=online;
@@ -52,9 +52,42 @@ async function connect(demo) {
 $('setupForm').onsubmit=e=>{e.preventDefault();if(!$('connect').disabled)connect(false);};
 $('demo').onclick=()=>connect(true);
 $('forget').onclick=async()=>{
+  const token=state.clearToken;
   if(!confirm('将移除本机的加密缓存和写前备份。浏览器原生书签及 Drive 内容会保留。确认清除？'))return;
-  try {update(await forgetLocal());note('gateError');}
+  try {update(await forgetLocal(false,token));note('gateError');}
   catch(e){note('gateError',e.message);}
+};
+function renderConnection(){
+  const paused=!!state.paused;
+  $('pause').hidden=$('restoreFile').hidden=!!state.demo;
+  $('pauseLabel').textContent=paused?'恢复同步':'暂停同步';
+  $('clearLocal').hidden=!paused;
+  $('reauth').hidden=!!state.demo||paused||!state.message?.includes('重新授权');
+  if(paused){
+    $('sync').hidden=true;
+    $('status').dataset.mode='paused';
+    $('status').textContent='已暂停';
+    $('scopeNote').textContent='仅在本机保存。恢复时会同步暂停期间的改动和删除。';
+  }
+}
+$('pause').onclick=async()=>{
+  const resume=!!state.paused;
+  if(resume&&!confirm('恢复后会同步暂停期间的改动和删除，包括已关联的原生书签。继续？'))return;
+  generation++;
+  $('pause').disabled=true;
+  try {update(await setPaused(!resume));}
+  catch(e){toast(e.message);}
+  finally {$('pause').disabled=false;}
+};
+$('clearLocal').onclick=async()=>{
+  const {clearToken,pending}=state;
+  if(!confirm('清除本机的缓存、关联、授权记录和写前备份？浏览器原生书签与 Drive 数据会保留。请先导出需要的备份。'))return;
+  if(pending&&!confirm('仍有 '+pending+' 条未上传的记录，清除后无法恢复这些本机改动。确定舍弃？'))return;
+  generation++;
+  $('clearLocal').disabled=true;
+  try {update(await forgetLocal(true,clearToken));}
+  catch(e){toast(e.message);}
+  finally {$('clearLocal').disabled=false;}
 };
 $('reauth').onclick=async()=>{
   $('reauth').disabled=true;

@@ -20,10 +20,10 @@ async function openVerified(session,s) {
   } finally {vault?.key.fill(0);}
 }
 async function driveFor(s) {
-  return openVerified(await access.authorize(false),s);
+  return openVerified(await access.authorize(false,s),s);
 }
-const {getState,preview,add,sync,nativeAction,backup,save,view,clearCache}=createRuntime(driveFor);
-export {getState,preview,add,sync,nativeAction,backup};
+const {getState,preview,add,sync,nativeAction,backup,setPaused,save,view,clearCache}=createRuntime(driveFor,{allowPause:true});
+export {getState,preview,add,sync,nativeAction,backup,setPaused};
 
 function count(tree) {
   let books=0,folders=0;
@@ -103,6 +103,7 @@ export async function setup({demo=false}={}) {
           if(creating)data=await syncDrive(data,key,remote,{catalogue:current,joining:true});
           const s={key,urlDigest,sandbox:false,pair:{id:live.id},data};
           if(prev?.previousNative)Object.assign(s,{previousNative:prev.previousNative,nativeKeep:prev.nativeKeep});
+          await session.remember?.(s);
           return view(await save(s,data));
         } finally {live.key.fill(0);}
       } finally {raw.fill(0);}
@@ -111,32 +112,47 @@ export async function setup({demo=false}={}) {
 }
 
 export async function reauthorize() {
-  const s=await readStore();
-  check(isReady(s)&&!s.demo,change);
-  await openVerified(await access.authorize(true),s);
+  await exclusive(async()=>{
+    const s=await readStore();
+    check(isReady(s)&&!s.demo,change);
+    check(!s.paused,'同步已暂停，请先恢复同步再重新授权。');
+    const session=await access.authorize(true);
+    await openVerified(session,s);
+    if(session.remember){
+      await session.remember(s);
+      await save(s,s.data);
+    }
+  });
   return sync();
 }
 export function lock() {
   return exclusive(async()=>{
     const s=await readStore();
     check(isReady(s),change);
+    if(s.paused)check(!pendingCount(s.data),'尚有未上传记录。请恢复同步后再断开。若要舍弃这些记录，请先导出备份，再确认清除本机数据。');
     check(!s.native,'请先在原生书签设置中停用双向同步，再断开连接。');
     if(!s.demo)check(!pendingCount(s.data),'尚有未上传记录，请先同步，或备份后再处理。');
     const next=s.demo?{...s.previous}:{data:s.data,urlDigest:s.urlDigest,previousNative:s.previousNative,nativeKeep:s.nativeKeep};
     next.tag=crypto.randomUUID();
     await writeStore(next);
     clearCache();
-    if(!s.demo)await access.authorize(false).then(session=>session.forget()).catch(()=>{});
+    if(!s.demo&&!s.paused&&!s.authorization)await access.authorize(false).then(session=>session.forget()).catch(()=>{});
     return view(next);
   });
 }
-export function forgetLocal() {
+export async function forgetLocal(confirmPending=false,token) {
+  // 确认框可能跨越另一个标签页中的编辑、重连或切换账号，不可沿用旧确认清除新缓存。
+  const expected=token??(await readStore())?.tag;
   return exclusive(async()=>{
     const s=await readStore();
-    check(!isReady(s)&&s?.data&&!pendingCount(s.data),change);
+    check(expected&&s?.tag===expected&&s.data&&!s.demo,change);
+    check(!isReady(s)||s.paused===true,'请先暂停同步再清除本机数据。');
+    check((!s.paused&&!pendingCount(s.data))||confirmPending===true,
+      '清除会舍弃未上传记录及本机写前备份，请先导出备份并明确确认。');
     const next={tag:crypto.randomUUID()};
     await writeStore(next);
     clearCache();
+    await access.clear?.();
     return view(next);
   });
 }

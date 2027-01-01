@@ -20,6 +20,7 @@ function browser(next) {
   }));
   const [bar,other,mobile]=roots;
   const nodes=new Map(roots.map(n=>[n.id,n])),writes=[];
+  let reads=0;
   function insert(item,parentId,index) {
     const siblings=nodes.get(parentId).children;
     siblings.splice(index??siblings.length,0,item);
@@ -36,7 +37,7 @@ function browser(next) {
     return insert({id:String(next++),title,dateAdded:next,syncing:true,...(url?{url}:{children:[]})},parentId,index);
   }
   const api={
-    async getTree(){return structuredClone([{id:'0',title:'',children:roots}]);},
+    async getTree(){reads++;return structuredClone([{id:'0',title:'',children:roots}]);},
     async create(input){writes.push('create');return structuredClone(add(input));},
     async update(id,fields){writes.push('update');return structuredClone(Object.assign(nodes.get(id),fields));},
     async remove(id){
@@ -49,7 +50,7 @@ function browser(next) {
       return structuredClone(insert(detach(id),parentId,index-Number(from>=0&&from<index)));
     }
   };
-  return {api,bar,other,mobile,add,detach,writes,tree:()=>plain(roots)};
+  return {api,bar,other,mobile,add,detach,writes,tree:()=>plain(roots),get reads(){return reads;}};
 }
 
 async function fixture(t) {
@@ -59,7 +60,7 @@ async function fixture(t) {
   const {devices,choose}=simulation(t);
   const prior=Object.getOwnPropertyDescriptor(globalThis,'chrome');
   t.after(()=>{if(prior)Object.defineProperty(globalThis,'chrome',prior);else delete globalThis.chrome;});
-  const sim={drive:fakeDrive(),devices,account:'first',grants:[],forgotten:[],offline:false,expired:false};
+  const sim={drive:fakeDrive(),devices,account:'first',grants:[],forgotten:[],offline:false,expired:false,requests:0};
   const identity={
     async getAuthToken({interactive}) {
       sim.grants.push(interactive);
@@ -68,6 +69,7 @@ async function fixture(t) {
     async removeCachedAuthToken({token}) {sim.forgotten.push(token);}
   };
   globalThis.fetch=async(target,options)=>{
+    sim.requests++;
     const url=new URL(target);
     assert.equal(url.origin,'https://www.googleapis.com');
     assert.equal(options.headers.get('authorization'),'Bearer synthetic-access');
@@ -439,4 +441,129 @@ test('限流期间后台和页面共用退避，编辑仍在本机排队，到�
   await a.client.sync();
   assert.equal(sim.writes(),before+1);
   assert.equal(sim.devices.get('a').data.retryAt,undefined);
+});
+
+const activity=(sim,d)=>[sim.grants.length,sim.requests,d.local.reads,d.local.writes.length];
+
+test('暂停跨标签和重启生效，离线原生变更、待传编辑及写前备份保留，恢复后才继续',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  await a.connect();await a.enable();
+  sim.offline=true;
+  a.local.add(second);
+  const pending=await a.client.sync();
+  assert.equal(pending.cloud,'pending');
+  const before=activity(sim,a);
+  const paused=await a.client.setPaused(true);
+  assert.ok(paused.paused&&paused.native&&paused.nativeBackup&&paused.pending);
+  assert.equal(paused.cloud,'paused');
+  assert.deepEqual(paused.tree,pending.tree);
+  assert.ok(sim.devices.get('a').paused);
+  sim.offline=false;
+  const otherTab=await sim.device('a',300);
+  assert.equal((await otherTab.client.sync({background:true})).paused,true);
+  assert.equal(otherTab.local.reads,0);
+  await a.select();
+  for(const options of [{},{background:true},{event:true,background:true}]) {
+    assert.equal((await a.client.sync(options)).paused,true);
+  }
+  for(const action of ['test','review','approve','preview','activate'])await assert.rejects(a.action(action),/暂停/);
+  await assert.rejects(a.client.reauthorize(),/暂停/);
+  await assert.rejects(a.client.lock(),/未上传.*备份/);
+  const saved=await a.client.exportBackup(await a.action('backup'));
+  assert.deepEqual(parseBookmarkHtml(await saved.text())[0].children,[first]);
+  const edited=await a.change({title:'暂停期间编辑',parentId:'root'});
+  assert.equal(edited.paused,true);
+  assert.ok(edited.pending>paused.pending);
+  const exported=await a.client.exportBackup(await a.client.backup());
+  assert.deepEqual(parseBookmarkHtml(await exported.text())[0].children,plain(edited.tree));
+  assert.deepEqual(activity(sim,a),before);
+  const resumed=healthy(await a.client.setPaused(false));
+  assert.equal(resumed.paused,false);
+  assert.equal(resumed.pending,0);
+  assert.deepEqual(resumed.tree,edited.tree);
+  assert.deepEqual(plain(a.local.bar.children),plain(edited.tree));
+  assert.equal((await otherTab.client.getState()).paused,false);
+  const writes=sim.writes();
+  healthy(await a.client.sync());
+  assert.equal(sim.writes(),writes);
+});
+
+test('暂停撤销旧关联预览与旧批量审批，恢复后必须逐次核对，并可在暂停中停止原生关联',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  for(let i=0;i<5;i++)a.local.add({title:'旧记录'+i,url:'https://example.org/old/'+i});
+  await a.connect();
+  const stale=await a.action('preview');
+  await a.client.setPaused(true);
+  await a.client.setPaused(false);
+  await assert.rejects(a.action('activate',stale.token),/预览已失效/);
+  await a.enable();
+  a.local.bar.children.splice(1);
+  assert.ok((await a.client.sync()).nativeReview);
+  const old=await a.action('review');
+  const writes=sim.writes();
+  assert.ok((await a.client.setPaused(true)).paused);
+  assert.ok((await a.client.setPaused(false)).nativeReview);
+  const fresh=await a.action('review');
+  assert.notEqual(fresh.token,old.token);
+  await assert.rejects(a.action('approve',old.token),/预览已失效/);
+  assert.ok((await a.client.sync({approved:old.token})).nativeReview);
+  assert.equal(sim.writes(),writes);
+  healthy(await a.action('approve',fresh.token));
+  await a.client.setPaused(true);
+  const before=activity(sim,a);
+  const stopped=await a.action('stop');
+  assert.ok(stopped.paused&&!stopped.native&&stopped.nativeBackup);
+  await a.action('backup');
+  assert.ok((await a.client.lock()).locked);
+  assert.deepEqual(activity(sim,a),before);
+});
+
+test('明确确认后才允许舍弃暂停中的待传记录，过期确认不能误清，原生与 Drive 内容不变',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  await a.connect();await a.enable();
+  await assert.rejects(a.client.forgetLocal(true),/暂停/);
+  const stale=await a.client.setPaused(true);
+  const snapshot=structuredClone(sim.drive.files);
+  const before=activity(sim,a);
+  const edited=await a.change({parentId:'root',title:'留在本机'});
+  await assert.rejects(a.client.forgetLocal(true,stale.clearToken),/配置已变化/);
+  await assert.rejects(a.client.forgetLocal(),/待上传|未上传/);
+  await assert.rejects(a.client.forgetLocal('true',edited.clearToken),/未上传/);
+  assert.equal((await a.client.getState()).pending,1);
+  const cleared=await a.client.forgetLocal(true,edited.clearToken);
+  assert.ok(cleared.setup&&!cleared.locked&&!cleared.paused);
+  assert.deepEqual(Object.keys(sim.devices.get('a')),['tag']);
+  assert.deepEqual(sim.drive.files,snapshot);
+  assert.deepEqual(plain(a.local.bar.children),[first]);
+  assert.deepEqual(activity(sim,a),before);
+  await a.connect();
+  const now=await a.client.setPaused(true);
+  await assert.rejects(a.client.forgetLocal(true,edited.clearToken),/配置已变化/);
+  assert.equal((await a.client.getState()).clearToken,now.clearToken);
+});
+
+test('暂停与后台任务按同一把锁串行，暂停后排队的同步不会请求网络或原生接口',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  await a.connect();await a.enable();
+  const started=Promise.withResolvers(),finish=Promise.withResolvers();
+  sim.limited=async()=>{
+    started.resolve();
+    await finish.promise;
+    return new Response(null,{status:429});
+  };
+  const active=a.client.sync();
+  await started.promise;
+  const pause=a.client.setPaused(true);
+  const queued=a.client.sync();
+  finish.resolve();
+  await active;
+  const after=activity(sim,a);
+  assert.ok((await pause).paused);
+  assert.ok((await queued).paused);
+  assert.deepEqual(activity(sim,a),after);
+  assert.equal(sim.devices.get('a').paused,true);
 });

@@ -12,7 +12,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -31,3 +31,5 @@ jobs:
         run: node tools/ci-direct.mjs --smoke
       - name: Native bookmark sync with synthetic OAuth and Drive
         run: node tools/ci-native-direct.mjs
+      - name: Edge authorization and renewal with a local Worker and simulated Google endpoints
+        run: node tools/ci-native-direct.mjs --relay

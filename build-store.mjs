@@ -20,53 +20,83 @@ export function extensionId(publicKey) {
   return createHash('sha256').update(data).digest('hex').slice(0,32)
     .replace(/./g,c=>String.fromCharCode(97+parseInt(c,16)));
 }
-export async function buildStore(output,{browser='chrome',clientId='',publicKey='',release=false,itemId=''}={}) {
+export async function buildStore(output,{browser='chrome',clientId='',publicKey='',release=false,draft=false,itemId='',brokerOrigin=''}={}) {
   if(!['chrome','edge'].includes(browser))throw Error('未知目标浏览器。');
-  if(clientId&&(browser!=='chrome'||!/^\d{6,32}(?:-[a-z0-9]+)?\.apps\.googleusercontent\.com$/.test(clientId)))
-    throw Error('需要有效的 Chrome 扩展 OAuth 客户端 ID。');
+  const relay=browser==='edge'&&!!clientId;
+  if(clientId&&!/^\d{6,32}(?:-[a-z0-9]+)?\.apps\.googleusercontent\.com$/.test(clientId))
+    throw Error('需要有效的 Google OAuth 客户端 ID。');
+  if(draft&&(release||clientId||publicKey||itemId||brokerOrigin))throw Error('占位草稿不能带授权配置。');
+  if(relay&&(!/^https:\/\/(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/.test(brokerOrigin)||
+     !/^[a-p]{32}$/.test(itemId)||!release&&!publicKey))
+    throw Error('Edge 需要独立的 Web 客户端、固定扩展 ID 和 HTTPS 授权服务，不能复用 Chrome 登录。');
+  if(!relay&&brokerOrigin)throw Error('当前构建不使用授权服务。');
   if(publicKey&&itemId&&extensionId(publicKey)!==itemId)throw Error('扩展公钥与目标 ID 不一致。');
-  if(release&&(!clientId||!publicKey||!/^[a-p]{32}$/.test(itemId)))throw Error('发布构建需配置并核对正式商店 ID、公钥和 OAuth 客户端。');
+  if(release&&(!clientId||!relay&&!publicKey||!/^[a-p]{32}$/.test(itemId)))throw Error('发布构建需配置并核对正式商店 ID、公钥和 OAuth 客户端。');
   const files=await googleFiles();
   files.delete('gdrive.mjs');
   files.delete('audit-html.mjs');
   const m=JSON.parse(files.get('manifest.json'));
   m.name='书签桥 · Bookmark Bridge';
-  m.version='1.0.0';
-  m.version_name=release?m.version:clientId?'1.0.0 测试版':'1.0.0 离线预览';
+  m.version=draft?'0.99.0':'1.0.0';
+  m.version_name=draft?'0.99.0 商店占位草稿，禁止提交审核':release?m.version:clientId?'1.0.0 测试版':'1.0.0 离线预览';
   m.description=clientId?'通过自己的 Google Drive 在桌面浏览器之间同步书签，保留目录和顺序，支持删除恢复。':'用本机示例体验书签整理、变更预览与回收站。此构建不连接网盘。';
   m.action.default_title='打开书签桥';
   m.minimum_chrome_version='116';
   m.permissions=clientId?['alarms','bookmarks','identity']:[];
   m.host_permissions=clientId?['https://www.googleapis.com/*']:[];
-  if(clientId)m.oauth2={client_id:clientId,scopes:[scope]};
+  if(relay)m.host_permissions.push(brokerOrigin+'/*');
+  else if(clientId)m.oauth2={client_id:clientId,scopes:[scope]};
   if(publicKey&&!release){extensionId(publicKey);m.key=publicKey;}
   m.content_security_policy.extension_pages=m.content_security_policy.extension_pages.replace(/connect-src [^;]+$/,
-    'connect-src '+(clientId?'https://www.googleapis.com':"'none'"));
+    'connect-src '+(clientId?'https://www.googleapis.com'+(relay?' '+brokerOrigin:''):"'none'"));
   files.set('manifest.json',JSON.stringify(m,null,2)+'\n');
   if(!clientId)files.set('background.js',"chrome.action.onClicked.addListener(()=>chrome.tabs.create({url:chrome.runtime.getURL('index.html')}));\n");
   for(const name of ['client.mjs','drive.mjs','identity.mjs','privacy.html']) {
     files.set(name,(await read(name)).replaceAll('../shared/public/','./').replaceAll('../google/','./'));
   }
+  if(relay){
+    files.set('edge-auth.mjs',await read('edge-auth.mjs'));
+    files.set('client.mjs',files.get('client.mjs')
+      .replace("import {createAccess} from './identity.mjs';","import {createEdgeAccess} from './edge-auth.mjs';")
+      .replace('const access=createAccess();','const access=createEdgeAccess('+JSON.stringify({clientId,brokerOrigin,itemId})+');'));
+  }
+  const disclosure=relay?'DarkWine 的授权服务（'+new URL(brokerOrigin).hostname+'）会处理授权码、访问和刷新令牌，有能力读取应用目录并解密书签。扩展加密保存本机令牌，书签由扩展直接与 Drive 同步。':'';
+  files.set('privacy.html',files.get('privacy.html')
+    .replace('访问令牌由浏览器管理。',disclosure||'访问令牌由浏览器管理。')
+    .replace('及 Chrome 网上应用店用户数据政策',browser==='edge'?'及 Microsoft Edge 加载项开发者政策':'及 Chrome 网上应用店用户数据政策'));
   files.set('store.mjs',files.get('store.mjs').replace('bookmark-bridge-google-1','bookmark-bridge-direct-1'));
-  files.set('native-panel.js',files.get('native-panel.js').replace('请另存密钥','请保留原 Drive 应用数据'));
+  files.set('native-panel.js',files.get('native-panel.js').replace('请另存密钥','请保留原 Drive 应用数据')
+    .replace('hidden=!!live;', 'hidden=!!live||!!s?.paused;')
+    .replace('hidden=!s?.nativeReview;', 'hidden=!s?.nativeReview||!!s?.paused;')
+    .replace("if(!s||s.setup)panel.close();","if(s?.paused){$('nativeState').textContent='同步已暂停';reset();}\n  if(!s||s.setup||s.locked)panel.close();"));
   const page=replaceSection(files.get('index.html'),'    <p id="gateNote"','    <p id="gateError"',
     '    <p id="gateNote"></p>\n'+await read('setup.html'));
   files.set('index.html',page.replace('⌘D','Ctrl+D 或 ⌘D')
+    .replace('        <button id="connect"',(relay?'<p>'+disclosure+'</p>':'')+'<button id="connect"')
+    .replace('>连接 Google Drive</button>','>同意并连接 Google Drive</button>')
+    .replace('      <button id="nativeSettings"',`      <button id="pause" hidden><svg class="icon"><use href="#i-time"/></svg><span id="pauseLabel">暂停同步</span></button>
+      <button id="nativeSettings"`)
+    .replace('      <small id="backup"',`      <button id="clearLocal" hidden><svg class="icon"><use href="#i-trash"/></svg>清除本机数据</button>
+      <a class="privacy-link" href="privacy.html" target="_blank" rel="noopener">隐私与数据删除</a>
+      <small id="backup"`)
     .replace('      <button id="lock"',`      <button id="restoreFile" hidden><svg class="icon"><use href="#i-book"/></svg>从备份导出 HTML</button>
       <input type="file" id="backupFile" hidden accept=".bbcloud">
       <button id="reauth" hidden><svg class="icon"><use href="#i-sync"/></svg>重新授权</button>
       <button id="lock"`));
-  let app=files.get('app.js').replace('setup, lock, backup','setup, lock, backup, forgetLocal, reauthorize, exportBackup')
+  let app=files.get('app.js').replace('setup, lock, backup','setup, lock, backup, forgetLocal, reauthorize, exportBackup, setPaused')
     .replace("const google = !!$('pair');",'')
     .replace('请妥善保管密钥','请保留原 Drive 应用数据')
-    .replace("  $('downloadBackup').hidden =",`  $('restoreFile').hidden=!!state.demo;
-  $('reauth').hidden=!!state.demo||!state.message?.includes('重新授权');
-  $('downloadBackup').hidden =`);
+    .replace('  const warning = failure', '  renderConnection();\n  const warning = failure')
+    .replace("note('impact', state.demo ?", "note('impact', state.paused ? '同步已暂停，恢复同步后这次变更也会上传。' : state.demo ?");
   app=replaceSection(app,'async function connect(demo) {',"window.addEventListener('online'",'');
   app=replaceSection(app,'function setupMode()', 'function update(next)',await read('setup.js'));
   app=replaceSection(app,"    $('gateNote').textContent = google",'    setupMode();','');
   files.set('app.js',app);
   files.set('style.css',files.get('style.css')+`
+.privacy-link { display:block; color:var(--muted); font-size:12px; padding:7px 12px 0 }
+.privacy-link:hover { color:var(--accent); text-decoration:underline }
+#clearLocal { color:var(--red) }
+#status[data-mode="paused"]::before { background:#da8a34 }
 .privacy { max-width: 720px; margin: 4vh auto; padding: 24px; line-height: 1.8; overflow: auto; height: 92vh }
 .privacy h2 { margin: 24px 0 8px }
 .privacy p, .privacy li { margin: 12px 0 }
@@ -82,10 +112,12 @@ export async function buildStore(output,{browser='chrome',clientId='',publicKey=
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
   const browser=process.argv[2]||'chrome';
   const mode=process.argv[3]||'offline';
-  if(!['offline','test','release'].includes(mode)||!['chrome','edge'].includes(browser))throw Error('需要 chrome 或 edge，模式 offline、test 或 release。');
-  const cfg=mode==='offline'?{}:JSON.parse(await readFile(join(root,'.store-local',browser+'-'+mode+'.json'),'utf8'));
-  if(mode!=='offline'&&(!cfg.clientId||!cfg.publicKey||!cfg.itemId))throw Error('请先配置 OAuth 客户端、扩展公钥和 ID。');
+  if(!['offline','draft','test','release'].includes(mode)||!['chrome','edge'].includes(browser))throw Error('需要 chrome 或 edge，模式 offline、draft、test 或 release。');
+  const online=mode==='test'||mode==='release';
+  const cfg=!online?{}:JSON.parse(await readFile(join(root,'.store-local',browser+'-'+mode+'.json'),'utf8'));
+  if(online&&(!cfg.clientId||(!cfg.publicKey&&(browser==='chrome'||mode==='test'))||!cfg.itemId))throw Error('请先配置 OAuth 客户端、扩展公钥和 ID。');
+  if(mode==='release'&&(/synthetic|placeholder|example|test/i.test(cfg.clientId)||/\.(example\.(org|com|net)|invalid|test)$/.test(cfg.brokerOrigin)))throw Error('拒绝将测试配置用于发布。');
   const dir=join(root,'store-build',browser+'-'+mode);
-  const manifest=await buildStore(dir,{...cfg,browser,release:mode==='release'});
+  const manifest=await buildStore(dir,{...cfg,browser,release:mode==='release',draft:mode==='draft'});
   console.log(manifest.name,manifest.version_name,dir);
 }

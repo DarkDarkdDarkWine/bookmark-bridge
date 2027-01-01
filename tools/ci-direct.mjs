@@ -8,7 +8,7 @@ async function unit() {
   // 不依赖 shell 展开通配符，也不执行仅适用于 macOS 的脚本。
   const cwd = join(import.meta.dirname, '..');
   const files = await readdir(join(cwd, 'tests'));
-  const tests = ['direct-', 'native-'].flatMap(prefix => {
+  const tests = ['direct-', 'native-', 'oauth-service'].flatMap(prefix => {
     const names = files.filter(f => f.startsWith(prefix) && f.endsWith('.test.mjs'));
     assert(names.length, '缺少 tests/' + prefix + '*.test.mjs');
     return names.sort().map(name => join('tests', name));

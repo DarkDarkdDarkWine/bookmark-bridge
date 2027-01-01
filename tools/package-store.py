@@ -13,9 +13,11 @@ def package(browser, mode):
     subprocess.run(["node", "build-store.mjs", browser, mode], cwd=root, check=True)
     build = root / "store-build" / f"{browser}-{mode}"
     manifest = json.loads((build / "manifest.json").read_text(encoding="utf-8"))
-    if mode == "offline" and (manifest.get("oauth2") or manifest["host_permissions"] or manifest["permissions"]):
+    if mode in ("draft", "offline") and (manifest.get("oauth2") or manifest["host_permissions"] or manifest["permissions"]):
         raise ValueError("离线包不应包含权限或 OAuth 配置。")
-    if mode == "release" and ("key" in manifest or not manifest.get("oauth2")):
+    if mode == "release" and ("key" in manifest or "identity" not in manifest["permissions"] or
+                              bool(manifest.get("oauth2")) != (browser == "chrome") or
+                              (build / "edge-auth.mjs").exists() != (browser == "edge")):
         raise ValueError("正式包身份配置无效。")
     filename = f'bookmark-bridge-{browser}-{mode}-{manifest["version"]}.zip'
     output = build.parent / filename
@@ -38,6 +40,6 @@ def package(browser, mode):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="打包并回读直连扩展")
     parser.add_argument("browser", choices=("chrome", "edge"))
-    parser.add_argument("mode", choices=("offline", "test", "release"), default="offline", nargs="?")
+    parser.add_argument("mode", choices=("offline", "draft", "test", "release"), default="offline", nargs="?")
     args = parser.parse_args()
     package(args.browser, args.mode)

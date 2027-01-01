@@ -1,0 +1,24 @@
+# 复制为 wrangler.toml 后修改域名、Google Web 客户端 ID 和 Edge 扩展 ID。
+# WEB_CLIENT_SECRET 仅通过 Worker 的 Secret 绑定提供。
+name = "bookmark-bridge-oauth"
+main = "worker.mjs"
+compatibility_date = "2026-01-01"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "oauth.example.org", custom_domain = true }]
+
+[vars]
+ORIGIN = "https://oauth.example.org"
+WEB_CLIENT_ID = "123456789012-example.apps.googleusercontent.com"
+EXTENSION_ID = "abcdefghijklmnopabcdefghijklmnop"
+
+[observability]
+enabled = false
+redact_query_string = true
+
+[observability.logs]
+enabled = false
+invocation_logs = false
+
+[observability.traces]
+enabled = false

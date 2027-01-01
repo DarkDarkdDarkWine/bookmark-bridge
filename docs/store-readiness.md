@@ -1,45 +1,50 @@
 # Chrome 与 Edge 商店发布评估
 
-> 下一版的[直连测试和审核步骤](drive-direct.md)、[隐私说明](privacy.md)与[离线演示素材](store-media/)单独维护。真实授权与双端续期验证完成前不提交商店。
+**v0.11.0 已通过 GitHub 发布。Google Drive 直连版仍在开发，两个商店的联网包都需真实授权和端到端验收。** 当前可以准备商店草稿、离线演示和隔离测试。打包成功、模拟测试通过或商店分配 ID 都不能代替上线验收。
 
-**评估对象为书签桥 Google Drive 版 v0.11.0。** 建议保留现有手动安装渠道，先为 Chrome Web Store 准备可独立审核的试用版。Microsoft Edge Add-ons 还需处理跨浏览器品牌表述和第三方数据处理的政策问题。当前 GitHub 安装包不宜直接送审。
+## 选择正确的版本
 
-## 架构是否合适
-
-产品用途明确，用户主动接入后同步原生书签。扩展使用 Manifest V3，后台程序和书签操作逻辑随包提供。[传输模块](../shared/public/gdrive.mjs)与用户自己部署的 [Apps Script](../google/Code.gs) 交换签名请求和 JSON 数据。脚本在 Google 侧读写 Drive。当前实现未发现下载并在扩展内执行远程脚本的行为。
-
-[Chrome 的 Manifest V3 要求](https://developer.chrome.com/docs/webstore/program-policies/mv3-requirements)允许用于同步数据的服务器通信。送审时应提供服务端源码、数据流说明和实际操作路径，让审核人员能验证完整功能。Edge 同样要按其[开发者政策](https://learn.microsoft.com/en-us/legal/microsoft-edge/extensions/developer-policies)核对远程资源和可测试性。
-
-## 提交前检查
-
-| 项目 | 当前情况 | 建议的验收条件 |
+| 版本 | 同步路径 | 用途 |
 | --- | --- | --- |
-| 商店包 | GitHub ZIP 的清单位于 `Chromium/manifest.json`，同时包含部署脚本和迁移工具 | 两个商店分别打包，只包含浏览器运行文件，根目录是 `manifest.json`。在全新浏览器配置中加载解压后的候选包并核对版本 |
-| 权限 | `bookmarks` 用于原生书签，`alarms` 用于定时同步。声明了 `storage`，但[本机存储](../shared/public/store.mjs)使用 IndexedDB，当前包中未见调用扩展存储 API | 移除未使用权限后验证重启、断网重连和恢复。逐项说明书签权限、定时任务以及两个 Google 脚本域名的用途 |
-| 隐私 | 书签名称、完整网址、目录、回收站和冲突都可能包含个人信息。原生关联有预览，缺少独立、公开的隐私政策 | 发布隐私政策并在商店和插件内提供链接。说明本机存储、云端加密内容和可见元数据、处理方、保留期限、备份、删除和撤回方式。按实际行为填写数据披露与适用的 Limited Use 声明 |
-| 停用和清除 | 停用原生同步后插件收藏页仍可联网。断开本机连接会保留正式库加密缓存，Drive 数据也保留 | 区分暂停、完全断开、本机清除和云端清除。提供可执行的退出与数据删除步骤，先告知多设备影响。验证完全断开后停止发起同步 |
-| 审核体验 | 新用户必须部署 Web 应用、下载配对文件并保管密钥。「试用示例」及「联机测试」均无法验证原生双向同步 | 提供短流程和独立合成数据。让审核人员在两个空配置中验证新增、改名、移动、删除和恢复。仅通过审核后台传递必要的隔离测试资料，不使用真实用户的配对、密钥或书签 |
-| 平台和升级 | 已验证 macOS 上的 Chrome 和 Edge。部分提示只写 `⌘D` 和 `Mac.key` | 补测 Windows，提供系统对应快捷键和通用密钥说明。验证手动安装版迁移至商店版时的备份、重新配对与关联，避免两份扩展同时回写 |
+| [v0.11.0 脚本版](google-drive.md) | 扩展通过用户部署的 Apps Script 与 Drive 同步。使用原配对资料和密钥 | 保留现有手动安装渠道。发布 ZIP 还包含部署与迁移工具，不直接送审 |
+| [直连开发版](drive-direct.md) | 两端扩展直接读写用户的 Drive 应用专属目录，使用不同的 Google 授权路径 | 每个商店独立生成 Manifest V3 包。只有 `release` 模式可作为送审候选 |
 
-打包与权限要求参见 [Chrome 提交包说明](https://developer.chrome.com/docs/webstore/prepare)、[最小权限要求](https://developer.chrome.com/docs/webstore/program-policies/permissions)和 [Edge 发布流程](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension)。
+两版的云端数据、密钥和本机数据库独立。测试时不要同时关联同一组原生书签。当前没有旧库原地升级流程。正式迁移前要另行验证备份、停止旧端写入、接入与恢复办法。由原生收藏重新建库不会带入脚本版回收站或冲突历史。
+
+## 直连版目前具备什么
+
+- [构建器](../build-store.mjs)按商店生成清单、连接提示和隐私说明。[打包工具](../tools/package-store.py)回读 ZIP 根目录的清单并输出 SHA-256。`draft` 为 0.99.0 无授权占位草稿，禁止送审。`offline`、`test`、`release` 均显示 1.0.0，必须按文件名和实际清单区分。
+- 联网包申请 `bookmarks`、`alarms`、`identity` 及 Drive API 主机权限。Edge 另需授权服务主机权限。扩展仅申请 `drive.appdata`，执行代码随包提供。离线和草稿包没有扩展或主机权限。
+- 两端都需点击 **同意并连接 Google Drive**。首次上传和原生关联分别确认。收藏页可以暂停、恢复、导出和清除本机数据。仅停用原生同步时，扩展内收藏仍可同步。
+- [隔离测试](drive-direct.md#隔离测试)能使用真实浏览器书签 API。`node tools/ci-native-direct.mjs --edge --relay` 让第二端运行 Edge 构建和内存授权服务，Google 授权和 Drive 仍为模拟。真实跨客户端同库、后台续期与撤权需另测。
 
 ## 分商店判断
 
 ### Chrome Web Store
 
-优先准备这一渠道。书签同步属于直接面向用户的单一功能。应明确说明同步范围，在首次上传前展示数据去向和删除如何传播。将隐私政策、商店披露、扩展页面和实际行为逐项对照。审查范围也包括用户自行配置的云端服务。
+[Chrome 提交材料](submission/chrome.md) · [独立隐私政策](submission/chrome-privacy.md)
 
-参考 [Chrome 用户数据政策](https://developer.chrome.com/docs/webstore/program-policies/policies)、[隐私政策要求](https://developer.chrome.com/docs/webstore/program-policies/privacy)与[审核测试说明](https://developer.chrome.com/docs/webstore/cws-dashboard-test-instructions)。
+Chrome 通过浏览器身份接口获取访问令牌。需要核对正式扩展 ID、公钥、OAuth 客户端和公开受众，验证拒绝、重试、令牌过期及撤权。按[最小权限](https://developer.chrome.com/docs/webstore/program-policies/permissions)、[隐私表单](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy)和[测试说明](https://developer.chrome.com/docs/webstore/cws-dashboard-test-instructions)逐项复核。可独立完成这一渠道的验收。
 
 ### Microsoft Edge Add-ons
 
-[Edge 开发者政策](https://learn.microsoft.com/en-us/legal/microsoft-edge/extensions/developer-policies)的以下条款需要单独核对。
+[Edge 提交材料](submission/edge.md) · [独立隐私政策](submission/edge-privacy.md)
 
-- **1.1.2 与 1.3**　当前[构建描述](../build-google.mjs)和部分界面直接提及其他浏览器。为 Edge 单独准备清单、文案、截图与隐私政策，核对首次启动体验，并在认证说明中提供完整测试步骤。
-- **1.5.1 至 1.5.3**　向用户说明书签信息的用途、传输路径和退出方式。书签库位于用户自己的 Google 账号中，服务同时涉及 Google 托管的脚本与存储。提交前应向 Microsoft 确认其对这种用户自选加密存储模式的第三方数据共享条款适用范围。不能仅凭加密或用户授权推定符合要求。
+Edge 用 Web 客户端和[授权服务](../oauth-service/README.md)完成 Google 登录、令牌兑换与刷新。访问令牌和刷新令牌在本机加密保存。服务代码不持久化用户凭据，但运营者与托管平台可接触授权码、校验串和令牌。**有效令牌可以访问包含快照和恢复密钥的应用目录。** 提交前须核实实际部署、托管与日志策略，并在用户授权前明确说明。
 
-## 建议的发布顺序
+按 [Edge 开发者政策](https://learn.microsoft.com/en-us/legal/microsoft-edge/extensions/developer-policies)分别核对以下事项。
 
-1. 先解决隐私说明、最小权限、跨平台文案、商店打包和审核流程。
-2. 用隔离库验证 Windows 与 macOS 上的操作、并发冲突、批量移除保护、离线重连和快照恢复。请一位没有接触过项目的测试者按说明从零完成配对。
-3. 先做小范围分发，确认安装与迁移路径可用。根据 Edge 政策确认结果分别提交。商店最终决定以实际审核为准。
+- **第 1.1.2 和 1.3 条**　核对包内界面、隐私说明、文案和截图中的浏览器称谓。确认授权服务可用，审核人员可走完登录、同步和恢复流程。
+- **第 1.5.1 至 1.5.3 条**　核实个人 Drive 存储、授权服务及其托管方的处理方式是否符合第三方共享条件。核对事前主动同意、随时撤回和立即停止处理的要求。仅停止新同步请求不能证明已经停止全部数据处理。未明确适用条件前暂缓提交。
+
+## 送审前验收
+
+| 核对项 | 通过条件 |
+| --- | --- |
+| 真实授权与云端 | 在独立测试账号分别核对授权取消、首次上传前预览、同一账号同一库、重启续期、撤权后停止写入。若第二端看不到已有库，停止验收，不创建第二份 |
+| 书签与恢复 | 在目标系统用合成库核对同址不同目录、双向更新、排序、并发冲突、批量移除保护、回收站、加密备份导出和隔离恢复。重复同步保持数量与顺序 |
+| 用户控制 | 有待上传记录时也能暂停。重启后仍保持暂停。恢复前提示暂停期间的改动和删除会传播。清除前可导出，清除后本机不再同步，原生书签及云端库保留 |
+| 隐私与材料 | 在发布者控制的网站分别托管对应政策，匿名访问成功。扩展内说明、授权提示、OAuth 配置、商店披露和实际数据流一致。按当前版本核对[商店素材](store-media/)及审核步骤 |
+| 发布包 | 按[构建说明](drive-direct.md#构建和打包)分别打包。核对商店 ID、版本、最小权限和根清单，不含测试配置、开发公钥或服务端密钥。在正式候选环境复测 |
+
+[Chrome 提交包说明](https://developer.chrome.com/docs/webstore/prepare)与 [Edge 发布流程](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension)分别适用。满足条件后按商店独立提交，最终结果以各自实际审核为准。

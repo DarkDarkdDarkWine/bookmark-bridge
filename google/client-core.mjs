@@ -18,8 +18,17 @@ export const demoTree=[
   {title:'稍后阅读',children:[{title:'周末阅读清单',url:'https://read.example.org/week'}]}
 ];
 // 每个连接器共享相同的写前保护、原生关联和提交逻辑，授权及初始化由调用方提供。
-export function createRuntime(driveFor) {
+export function createRuntime(driveFor,{allowPause=false}={}) {
   let cached;
+  const paused=s=>allowPause&&s?.paused===true;
+  const localStatus=s=>allowPause?{paused:paused(s),pending:s?.data?pendingCount(s.data):0,clearToken:s?.tag}:{};
+  // 暂停前显示的确认信息失效，即使恢复后该批书签恰好仍相同，也需重新核对。
+  const stamp=(s,token)=>allowPause&&s.pauseId&&token?s.pauseId+'.'+token:token;
+  function unstamp(s,token) {
+    if(!allowPause||!s.pauseId)return token;
+    check(typeof token==='string'&&token.startsWith(s.pauseId+'.'),'暂停前的预览已失效，请重新核对。');
+    return token.slice(s.pauseId.length+1);
+  }
   async function modelFor(s) {
     check(isReady(s),change);
     if(cached?.tag!==s.tag) cached={tag:s.tag,model:await materialize(s.key,s.data.files)};
@@ -28,14 +37,15 @@ export function createRuntime(driveFor) {
   async function view(s) {
     if(!isReady(s)) {
       cached=undefined;
-      return {setup:true,locked:!!s?.data,sandbox:false,tree:[],recent:[],trash:[],disputes:[]};
+      return {...localStatus(s),setup:true,locked:!!s?.data,sandbox:false,tree:[],recent:[],trash:[],disputes:[]};
     }
     const {tree,revision,recent,issues,updatedAt,trash,disputes}=await modelFor(s);
     const pending=pendingCount(s.data);
-    return {setup:false,locked:false,demo:!!s.demo,sandbox:s.sandbox===true,revision,tree,recent,updatedAt,
+    return {...localStatus(s),setup:false,locked:false,demo:!!s.demo,sandbox:s.sandbox===true,revision,tree,recent,updatedAt,
       snapshotRevision:s.data.head?.revision??0,backupCount:Object.keys(s.data.files).length,conflicts:issues.length+disputes.length,issues,trash,disputes,
-      cloud:s.demo?'saved':s.native?.error?'attention':pending?'pending':s.data.error?'offline':'saved',
-      message:s.demo?'示例只保存在当前浏览器，不会上传。':s.data.error||(pending?'有 '+pending+' 条加密记录在本机等待上传。':''),
+      cloud:paused(s)?'paused':s.demo?'saved':s.native?.error?'attention':pending?'pending':s.data.error?'offline':'saved',
+      message:paused(s)?'本机已暂停同步。'+(pending?'已保留 '+pending+' 条待上传记录。':'')+'恢复后会核对云端和已关联的原生书签。':
+        s.demo?'示例只保存在当前浏览器，不会上传。':s.data.error||(pending?'有 '+pending+' 条加密记录在本机等待上传。':''),
       native:!!s.native,nativeError:s.native?.error||'',nativeReview:!!s.native?.review,
       nativeBackup:!!(s.native?.backup||s.previousNative),lastSuccess:s.data.lastSuccess};
   }
@@ -59,7 +69,7 @@ export function createRuntime(driveFor) {
       return await view(await save(s,data));
     });
     // 调用方立即得到已保存的本地内容，无需等网络。若页面关闭，后台定时器会继续投递。
-    if(!next.demo)void sync().catch(()=>{});
+    if(!next.demo&&!next.paused)void sync().catch(()=>{});
     return next;
   }
   const bookmarks=()=>globalThis.chrome?.bookmarks;
@@ -69,7 +79,7 @@ export function createRuntime(driveFor) {
     s.native.error=/^[一-鿿]/.test(message)?message:'原生写入未完成。请检查书签权限并核对本机备份。';
   }
   async function runSync(s,{background=false,event=false,approved}={}) {
-    if(!isReady(s)||s.demo||event&&!s.native)return view(s);
+    if(!isReady(s)||paused(s)||s.demo||event&&!s.native)return view(s);
     const native=s.native&&s.sandbox===false;
     if(native) {
       try {
@@ -112,12 +122,34 @@ export function createRuntime(driveFor) {
     return view(s);
   }
   function sync(options={}) {
-    return exclusive(async()=>runSync(await readStore(),options));
+    // 批量审批只能从 nativeAction 的当前预览进入，定时任务不携带确认。
+    const request=allowPause?{background:options.background,event:options.event}:options;
+    return exclusive(async()=>runSync(await readStore(),request));
+  }
+  function setPaused(value) {
+    // 与后台同步、编辑和原生写入共用锁，等待已开始的操作结束后持久化，再向页面报成功。
+    return exclusive(async()=>{
+      const s=await readStore();
+      check(allowPause&&isReady(s)&&!s.demo&&typeof value==='boolean',change);
+      if(paused(s)===value)return view(s);
+      s.paused=value;
+      if(value) {
+        s.pauseId=crypto.randomUUID();
+        if(s.native?.review) {
+          delete s.native.review;
+          delete s.native.error;
+        }
+      }
+      const saved=await save(s,s.data);
+      return value?view(saved):runSync(saved);
+    });
   }
   function nativeAction(action,token) {
     return exclusive(async()=>{
       const s=await readStore();
       check(isReady(s)&&!s.demo&&!s.sandbox,change);
+      check(!paused(s)||action==='backup'||action==='stop','同步已暂停，请先恢复同步再核对原生书签。');
+      if(action==='approve'||action==='activate')token=unstamp(s,token);
       if(action==='test') {
         check(!s.native,'自检仅在关联前可用。');
         return selfCheck(bookmarks());
@@ -127,7 +159,7 @@ export function createRuntime(driveFor) {
         await runSync(s);
         if(action==='preview') {
           const {info,blocked,token}=await previewBinding(s,bookmarks());
-          return {info,blocked,token};
+          return {info,blocked,token:stamp(s,token)};
         }
         await activate(s,bookmarks(),token,writeStore);
         return runSync(s,{background:true});
@@ -138,7 +170,10 @@ export function createRuntime(driveFor) {
         await stopBinding(s,writeStore);
         return view(s);
       }
-      if(action==='review')return reviewBatch(s,bookmarks());
+      if(action==='review') {
+        const review=await reviewBatch(s,bookmarks());
+        return {...review,token:stamp(s,review.token)};
+      }
       check(action==='approve'&&token&&token===s.native.review?.token,change);
       return runSync(s,{approved:token});
     });
@@ -149,5 +184,5 @@ export function createRuntime(driveFor) {
     check(!s.sandbox,'联机测试库不支持导出备份。');
     return new Blob([await backupText(s.key,s.data.files)],{type:'application/octet-stream'});
   }
-  return {getState,preview,add,sync,nativeAction,backup,save,view,clearCache(){cached=undefined;}};
+  return {getState,preview,add,sync,nativeAction,backup,setPaused,save,view,clearCache(){cached=undefined;}};
 }
