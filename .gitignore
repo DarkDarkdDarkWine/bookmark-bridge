@@ -61,3 +61,9 @@ private/
 !/google/appsscript.json
 !/google/setup.html
 !/google/native-panel.html
+
+# 直连版的临时安装包、开发者配置和测试项目
+/store-build/
+/.store-local/
+!/direct/setup.html
+!/direct/privacy.html

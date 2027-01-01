@@ -79,6 +79,11 @@ function mapFirst(local,cloud) {
   }
   return visit(local.tree,cloud)?mapping:null;
 }
+// 首次建库使用与原生关联相同的范围、系统目录映射和顺序。
+export async function initialNative(api) {
+  const forest=await readForest(api);
+  return {guards:forest,tree:compose(forest,[],true).tree};
+}
 export async function previewBinding(s,api) {
   check(s?.key&&s.pair&&s.sandbox===false&&!s.demo&&!s.native,'请在已连接的正式库预览，或先停用原生同步。');
   check(!s.data.error&&names(s).every(n=>s.data.confirmed[n]),'请先完成云端同步。');

@@ -1,0 +1,352 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {buildStore} from '../build-store.mjs';
+import {parseBookmarkHtml} from '../extension/audit-html.mjs';
+import {simulation} from './shared-fixture.mjs';
+import {fakeDrive} from './direct-drive-fake.mjs';
+
+const first={title:'收藏 <资料> & "工具"',url:'https://example.org/start?x=1&y=2'};
+const second={title:'保留同址',url:first.url};
+const plain=nodes=>nodes.map(({title,url,children})=>children?{title,children:plain(children)}:{title,url});
+
+// 两个浏览器配置各有独立的 ID 和系统目录。人工操作走本机树，扩展写入才计入 writes。
+function browser(next) {
+  const roots=['bookmarks-bar','other','mobile'].map((folderType,i)=>({
+    id:String(i+1),parentId:'0',folderType,title:folderType,children:[],syncing:true
+  }));
+  const [bar,other,mobile]=roots;
+  const nodes=new Map(roots.map(n=>[n.id,n])),writes=[];
+  function insert(item,parentId,index) {
+    const siblings=nodes.get(parentId).children;
+    siblings.splice(index??siblings.length,0,item);
+    item.parentId=parentId;
+    nodes.set(item.id,item);
+    return item;
+  }
+  function detach(id) {
+    const item=nodes.get(id),siblings=nodes.get(item.parentId).children;
+    siblings.splice(siblings.indexOf(item),1);
+    return item;
+  }
+  function add({title,url,parentId='1',index}) {
+    return insert({id:String(next++),title,dateAdded:next,syncing:true,...(url?{url}:{children:[]})},parentId,index);
+  }
+  const api={
+    async getTree(){return structuredClone([{id:'0',title:'',children:roots}]);},
+    async create(input){writes.push('create');return structuredClone(add(input));},
+    async update(id,fields){writes.push('update');return structuredClone(Object.assign(nodes.get(id),fields));},
+    async remove(id){
+      assert.ok(!nodes.get(id).children?.length);
+      writes.push('remove');detach(id);nodes.delete(id);
+    },
+    async move(id,{parentId,index}) {
+      const item=nodes.get(id),from=nodes.get(parentId).children.indexOf(item);
+      writes.push('move');
+      return structuredClone(insert(detach(id),parentId,index-Number(from>=0&&from<index)));
+    }
+  };
+  return {api,bar,other,mobile,add,detach,writes,tree:()=>plain(roots)};
+}
+
+async function fixture(t) {
+  const dir=await mkdtemp(join(tmpdir(),'bridge-direct-client-'));
+  t.after(()=>rm(dir,{force:true,recursive:true}));
+  await buildStore(dir,{browser:'chrome',clientId:'123456789012-synthetic.apps.googleusercontent.com'});
+  const {devices,choose}=simulation(t);
+  const prior=Object.getOwnPropertyDescriptor(globalThis,'chrome');
+  t.after(()=>{if(prior)Object.defineProperty(globalThis,'chrome',prior);else delete globalThis.chrome;});
+  const sim={drive:fakeDrive(),devices,account:'first',grants:[],forgotten:[],offline:false,expired:false};
+  const identity={
+    async getAuthToken({interactive}) {
+      sim.grants.push(interactive);
+      return {token:'synthetic-access',grantedScopes:['https://www.googleapis.com/auth/drive.appdata']};
+    },
+    async removeCachedAuthToken({token}) {sim.forgotten.push(token);}
+  };
+  globalThis.fetch=async(target,options)=>{
+    const url=new URL(target);
+    assert.equal(url.origin,'https://www.googleapis.com');
+    assert.equal(options.headers.get('authorization'),'Bearer synthetic-access');
+    assert.equal(options.credentials,'omit');
+    assert.equal(options.redirect,'error');
+    if(sim.offline)throw TypeError('offline');
+    if(sim.expired)return new Response(null,{status:401});
+    if(url.pathname==='/drive/v3/about') {
+      assert.match(url.searchParams.get('fields'),/permissionId/);
+      return Response.json({user:{permissionId:sim.account,emailAddress:sim.account+'@example.org'}});
+    }
+    return sim.drive.request(target,options);
+  };
+  sim.writes=()=>sim.drive.calls.filter(c=>c.method!=='GET').length;
+  sim.device=async(label,id)=>{
+    const local=browser(id);
+    async function select() {
+      // add() 会启动异步投递。切换模拟配置之前排空同一进程的锁队列。
+      await navigator.locks.request('direct-test',async()=>{});
+      choose(label);
+      globalThis.chrome={identity,bookmarks:local.api};
+    }
+    await select();
+    const client=await import(pathToFileURL(join(dir,'client.mjs')).href+'?device='+label);
+    const action=(name,token)=>client.nativeAction(name,token);
+    const connect=async()=>await (await client.setup()).complete();
+    async function enable() {
+      const preview=await action('preview');
+      assert.ok(preview.token&&!preview.blocked,preview.info);
+      return healthy(await action('activate',preview.token));
+    }
+    async function change(operation) {
+      const input={revision:(await client.getState()).revision,...operation};
+      const {token}=await client.preview(input);
+      await client.add({...input,token});
+      return client.sync();
+    }
+    return {client,local,action,connect,select,change,enable};
+  };
+  return sim;
+}
+function healthy(state) {
+  assert.equal(state.cloud,'saved',state.nativeError||state.message);
+  assert.equal(state.native,true);
+  assert.equal(state.nativeReview,false);
+  return state;
+}
+
+test('直连打包版只在确认后建库，取消、空端或预览后本机身份变化均不上传',async t=>{
+  const sim=await fixture(t);
+  const {client,local,connect}=await sim.device('a',100);
+  assert.equal((await client.sync({background:true})).setup,true);
+  const demo=await (await client.setup({demo:true})).complete();
+  assert.ok(demo.demo&&demo.tree.length);
+  assert.ok((await client.lock()).setup);
+  assert.deepEqual(sim.grants,[]);
+  await assert.rejects(client.setup(),/均为空/);
+  const bookmark=local.add(first);
+  const cancelled=await client.setup();
+  assert.equal(cancelled.creating,true);
+  assert.match(cancelled.seedSummary,/first@example\.org.*1 条书签/);
+  cancelled.cancel();
+  await assert.rejects(cancelled.complete());
+  const stale=await client.setup();
+  bookmark.dateAdded++;
+  await assert.rejects(stale.complete(),/预览后/);
+  assert.equal(sim.writes(),0);
+  assert.equal((await client.getState()).setup,true);
+  const joined=await connect();
+  assert.equal(joined.native,false);
+  assert.equal(joined.snapshotRevision,1);
+  assert.deepEqual(plain(joined.tree),[first]);
+  assert.equal(sim.writes(),2);
+  assert.deepEqual(local.writes,[]);
+  const saved=sim.devices.get('a');
+  assert.ok(saved.key&&!saved.key.extractable);
+  assert.doesNotMatch(JSON.stringify(saved),/synthetic-access|example\.org|收藏 <资料>/);
+  await assert.rejects(client.setup(),/先断开/);
+});
+
+test('直连新端只下载，过期快照预览和本机不一致均阻止关联，保留两端内容',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  await a.connect();
+  const b=await sim.device('b',200);
+  const existing=b.local.add(second);
+  const stale=await b.client.setup();
+  assert.ok(!stale.creating);
+  assert.match(stale.seedSummary,/已找到云端/);
+  assert.ok(!sim.devices.has('b'));
+  await a.select();
+  await a.change({parentId:'root',title:'另一端新增'});
+  await b.select();
+  await assert.rejects(stale.complete(),/重新预览/);
+  const before=sim.writes();
+  assert.equal((await b.connect()).tree.length,2);
+  const mismatch=await b.action('preview');
+  assert.ok(mismatch.blocked&&!mismatch.token);
+  await assert.rejects(b.action('activate','stale'));
+  assert.deepEqual(plain(b.local.bar.children),[second]);
+  b.local.detach(existing.id);
+  const preview=await b.action('preview');
+  assert.match(preview.info,/本机为空/);
+  b.local.add(second);
+  await assert.rejects(b.action('activate',preview.token),/重新预览/);
+  assert.equal(sim.writes(),before);
+  assert.deepEqual(b.local.writes,[]);
+});
+
+test('直连双向原生同步保留同址书签和系统根，断网重放、删除与恢复均幂等',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  const folder=a.local.add({title:'目录'});
+  a.local.add({...first,parentId:folder.id});
+  a.local.add({...second,parentId:folder.id});
+  a.local.add({title:'其他',url:'https://example.org/other',parentId:'2'});
+  a.local.add({title:'移动',url:'https://example.org/mobile',parentId:'3'});
+  const preview=await a.client.setup();
+  assert.match(preview.seedSummary,/4 条书签/);
+  await preview.complete();
+  const original=a.local.tree();
+  const before=sim.drive.calls.length;
+  assert.match(await a.action('test'),/通过/);
+  assert.deepEqual(a.local.tree(),original);
+  assert.equal(sim.drive.calls.length,before);
+  await a.enable();
+  await assert.rejects(a.client.lock(),/停用/);
+  const b=await sim.device('b',200);
+  await b.connect();
+  assert.deepEqual(b.local.writes,[]);
+  await b.enable();
+  assert.deepEqual(b.local.tree(),original);
+  sim.offline=true;
+  b.local.add({title:'离线新增',url:'https://example.org/new'});
+  assert.equal((await b.client.sync({background:true,event:true})).cloud,'pending');
+  sim.offline=false;
+  healthy(await b.client.sync());
+  await a.select();
+  const received=healthy(await a.client.sync());
+  assert.equal(a.local.bar.children.at(-1).title,'离线新增');
+  assert.deepEqual(a.local.tree(),b.local.tree());
+  const id=received.tree.find(n=>n.title==='离线新增').id;
+  a.local.detach(a.local.bar.children.at(-1).id);
+  const removed=healthy(await a.client.sync({background:true,event:true}));
+  assert.equal(removed.trash.length,1);
+  await b.select();
+  assert.deepEqual(healthy(await b.client.sync()).trash,removed.trash);
+  assert.deepEqual(b.local.tree(),original);
+  const restored=healthy(await b.change({action:'restore',id,parentId:'root',position:1}));
+  assert.equal(restored.trash.length,0);
+  await a.select();
+  assert.deepEqual(healthy(await a.client.sync()).tree,restored.tree);
+  assert.deepEqual(a.local.tree(),b.local.tree());
+  const after=[sim.writes(),a.local.writes.length,b.local.writes.length];
+  for(const d of [a,b]){await d.select();healthy(await d.client.sync());}
+  assert.deepEqual([sim.writes(),a.local.writes.length,b.local.writes.length],after);
+});
+
+test('直连备份只能由原库解密，写前快照可还原为转义正确的本地 HTML',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  await a.connect();
+  await a.enable();
+  const saved=await a.client.backup();
+  assert.doesNotMatch(await saved.text(),/example\.org|资料/);
+  const changed={...first,title:'修改后'};
+  a.local.bar.children[0].title=changed.title;
+  healthy(await a.client.sync());
+  await a.action('stop');
+  const writes=sim.writes();
+  const before=await a.action('backup');
+  const html=await (await a.client.exportBackup(before)).text();
+  assert.doesNotMatch(html,/<资料>/);
+  assert.deepEqual(parseBookmarkHtml(html)[0].children,[first]);
+  const now=await a.client.exportBackup(await a.client.backup());
+  assert.deepEqual(parseBookmarkHtml(await now.text())[0].children,[changed]);
+  await assert.rejects(a.client.exportBackup(new Blob(['{}'])));
+  assert.equal(sim.writes(),writes);
+  sim.drive=fakeDrive();
+  const b=await sim.device('b',200);
+  b.local.add(second);
+  await b.connect();
+  await assert.rejects(b.client.exportBackup(saved),/密钥/);
+});
+
+test('直连授权过期、账号切换和离线待传保护，重连后断开及忘记本地不影响云端',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  await a.connect();
+  sim.expired=true;
+  assert.equal((await a.client.sync()).cloud,'offline');
+  assert.deepEqual(sim.forgotten,['synthetic-access']);
+  sim.expired=false;
+  assert.equal((await a.client.reauthorize()).cloud,'saved');
+  sim.account='other';
+  const blocked=await a.client.sync();
+  assert.equal(blocked.cloud,'offline');
+  assert.match(blocked.message,/账号/);
+  await assert.rejects(a.client.reauthorize(),/账号/);
+  assert.equal(sim.writes(),2);
+  sim.account='first';
+  sim.offline=true;
+  const pending=await a.change({parentId:'root',title:'本机待传'});
+  assert.equal(pending.cloud,'pending');
+  await assert.rejects(a.client.lock(),/未上传/);
+  sim.offline=false;
+  assert.equal((await a.client.sync()).cloud,'saved');
+  const writes=sim.writes();
+  const locked=await a.client.lock();
+  assert.ok(locked.setup&&locked.locked);
+  assert.ok(!sim.devices.get('a').key);
+  assert.equal(sim.forgotten.length,2);
+  sim.account='other';
+  await assert.rejects(a.client.setup(),/账号/);
+  sim.account='first';
+  const back=await a.connect();
+  assert.deepEqual(back.tree,pending.tree);
+  await a.client.lock();
+  assert.equal((await a.client.forgetLocal()).locked,false);
+  assert.deepEqual(Object.keys(sim.devices.get('a')),['tag']);
+  assert.equal(sim.writes(),writes);
+  assert.deepEqual((await a.connect()).tree,pending.tree);
+});
+
+test('直连批量移除先停在上传端，再停在下载端，两端均保留写前备份',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  for(let i=0;i<5;i++)a.local.add({title:'待核对 '+i,url:'https://example.org/items/'+i});
+  const original=plain(a.local.bar.children);
+  await a.connect();await a.enable();
+  const b=await sim.device('b',200);
+  await b.connect();await b.enable();
+  await a.select();
+  a.local.bar.children.splice(1);
+  const writes=sim.writes();
+  assert.equal((await a.client.sync()).nativeReview,true);
+  assert.equal(sim.writes(),writes);
+  for(const [device,direction] of [[a,'upload'],[b,'download']]) {
+    await device.select();
+    if(direction==='download') {
+      assert.equal((await b.client.sync()).nativeReview,true);
+      assert.deepEqual(plain(b.local.bar.children),original);
+    }
+    const review=await device.action('review');
+    assert.equal(review.direction,direction);
+    assert.equal(review.count,5);
+    await assert.rejects(device.action('approve','outdated'));
+    healthy(await device.action('approve',review.token));
+    const before=await device.client.exportBackup(await device.action('backup'));
+    assert.deepEqual(parseBookmarkHtml(await before.text())[0].children,original);
+    assert.deepEqual(plain(device.local.bar.children),[first]);
+  }
+  assert.equal(sim.writes(),writes+1);
+});
+
+test('直连 Drive 已写入但回执中断，原生投影也已写入但中断，双端恢复均不重复创建',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  await a.connect();await a.enable();
+  const b=await sim.device('b',200);
+  await b.connect();await b.enable();
+  await a.select();
+  sim.drive.afterCreate=()=>{throw TypeError('lost reply');};
+  a.local.add(second);
+  assert.equal((await a.client.sync()).cloud,'pending');
+  assert.ok(sim.devices.get('a').data.intent);
+  assert.equal(sim.writes(),3);
+  sim.drive.afterCreate=null;
+  await b.select();
+  const create=b.local.api.create;
+  b.local.api.create=async data=>{await create(data);throw Error('interrupted');};
+  const partial=await b.client.sync();
+  assert.ok(partial.nativeError);
+  assert.deepEqual(plain(b.local.bar.children),[first,second]);
+  const nativeWrites=b.local.writes.length;
+  b.local.api.create=create;
+  const received=healthy(await b.client.sync());
+  assert.equal(b.local.writes.length,nativeWrites);
+  await a.select();
+  assert.deepEqual(healthy(await a.client.sync()).tree,received.tree);
+  assert.deepEqual(a.local.tree(),b.local.tree());
+  assert.equal(sim.writes(),3);
+});

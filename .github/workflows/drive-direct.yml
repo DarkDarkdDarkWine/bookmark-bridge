@@ -1,0 +1,31 @@
+name: Drive Direct
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  direct:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Direct and native bookmark tests
+        run: node tools/ci-direct.mjs
+      - name: Install Chromium for the isolated test profile
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.61.1
+          node node_modules/playwright/cli.js install --no-shell chromium
+      - name: Offline extension demo in Chromium
+        run: node tools/ci-direct.mjs --smoke

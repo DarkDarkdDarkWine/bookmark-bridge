@@ -38,7 +38,7 @@ export function manifest(background) {
 }
 
 // 根据收藏页的 32 × 32 徽标生成 PNG，构建不读取系统字体或外部资源。
-export function icon(size) {
+export function icon(size,padding=0) {
   const stride = 1 + size*4;
   const raw = Buffer.alloc(size*stride);
   const green = [20,112,93], paper = [239,251,238], mint = [149,226,187];
@@ -49,10 +49,10 @@ export function icon(size) {
     if (u <= 11 ? Math.abs(y-arc) <= 1.25 : (u-11)**2+(y-25)**2 <= 1.25**2) return mint;
     return u <= 7 && y >= 7 && y <= 18 + u*4/7 ? paper : green;
   }
-  for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
+  for (let y=padding;y<size-padding;y++) for (let x=padding;x<size-padding;x++) {
     let r=0,g=0,b=0,count=0;
     for (let j=0;j<4;j++) for (let i=0;i<4;i++) {
-      const rgb = color((x+(i+.5)/4)*32/size,(y+(j+.5)/4)*32/size);
+      const rgb = color((x-padding+(i+.5)/4)*32/(size-2*padding),(y-padding+(j+.5)/4)*32/(size-2*padding));
       if (!rgb) continue;
       r+=rgb[0]; g+=rgb[1]; b+=rgb[2]; count++;
     }

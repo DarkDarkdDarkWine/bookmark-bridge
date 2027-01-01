@@ -10,7 +10,7 @@ async function source(path) {
   if (!(await lstat(file)).isFile()) throw Error('构建输入文件无效。');
   return readFile(file);
 }
-export async function buildGoogle(output=join(root,'google-extension')) {
+export async function googleFiles() {
   const bundle=manifest({service_worker:'background.js',type:'module'});
   bundle.version='0.11.0';
   bundle.permissions.push('bookmarks');
@@ -26,7 +26,7 @@ export async function buildGoogle(output=join(root,'google-extension')) {
     files.set(file,await source('shared/public/'+file));
   }
   const read=async path=>(await source(path)).toString();
-  for(const file of ['compact.mjs','native.mjs','native-check.mjs','native-io.mjs','native-diff.mjs','native-project.mjs','native-panel.js']) {
+  for(const file of ['client-core.mjs','compact.mjs','native.mjs','native-check.mjs','native-io.mjs','native-diff.mjs','native-project.mjs','native-panel.js']) {
     files.set(file,(await read('google/'+file)).replaceAll('../shared/public/','./'));
   }
   files.set('style.css',await read('shared/public/style.css')+'\n'+await read('google/native.css'));
@@ -53,6 +53,10 @@ export async function buildGoogle(output=join(root,'google-extension')) {
     .replace('<button id="downloadBackup"', '<button id="nativeSettings" hidden><svg class="icon"><use href="#i-sync"/></svg><span id="nativeLabel">原生书签设置</span></button>\n      <button id="downloadBackup"')
     .replaceAll('浏览器原生书签保持不变。','原生书签需在连接后单独启用。')
     .replace('</body>',await read('google/native-panel.html')+'</body>'));
+  return files;
+}
+export async function buildGoogle(output=join(root,'google-extension')) {
+  const files=await googleFiles();
   await directory(output);
   for (const entry of await readdir(output,{withFileTypes:true})) {
     if (!entry.isDirectory()||entry.name!=='Chromium') throw Error('发现多余构建目录或文件。');
