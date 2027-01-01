@@ -9,9 +9,10 @@ import {buildCloud} from '../build-cloud.mjs';
 
 const root = new URL('../',import.meta.url);
 const hosts = ['https://login.microsoftonline.com','https://graph.microsoft.com',
-  'https://*.files.1drv.com','https://*.storage.live.com','https://*.livefilestore.com'];
+  'https://*.files.1drv.com','https://*.storage.live.com','https://*.livefilestore.com',
+  'https://my.microsoftpersonalcontent.com'];
 const code = ['index.html','app.js','style.css','background.js','client.mjs',
-  'graph.mjs','store.mjs','engine.mjs','audit-html.mjs'];
+  'graph.mjs','store.mjs','engine.mjs','records.mjs','audit-html.mjs'];
 
 test('云同步构建仅含前端、后台和指定模块，两个浏览器包使用相同来源和最小权限', async t => {
   const dir = await mkdtemp(join(tmpdir(),'bridge-cloud-build-'));
@@ -24,7 +25,7 @@ test('云同步构建仅含前端、后台和指定模块，两个浏览器包�
     const m = JSON.parse(await readFile(join(bundle,'manifest.json'),'utf8'));
     assert.equal(m.manifest_version,3);
     assert.equal(m.name,'书签桥 · 云同步');
-    assert.equal(m.version,'0.7.0');
+    assert.equal(m.version,'0.8.0');
     assert.deepEqual(m.permissions,['storage','alarms']);
     assert.deepEqual(m.host_permissions,hosts.map(h=>h+'/*'));
     for (const key of ['optional_permissions','optional_host_permissions','content_scripts',
@@ -69,6 +70,20 @@ test('云同步构建仅含前端、后台和指定模块，两个浏览器包�
   await writeFile(extra,'本机资料');
   await assert.rejects(buildCloud(dir),/未识别/);
   assert.equal(await readFile(extra,'utf8'),'本机资料');
+});
+
+test('三端可预填同一公开应用 ID，默认发布包不包含本机配置',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'bridge-config-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const clientId='12345678-1234-1234-1234-123456789012';
+  await assert.rejects(buildCloud(dir,{clientId:'invalid" value="'}),/公开客户端 ID/);
+  await buildCloud(dir,{clientId});
+  for (const folder of ['Chromium','Safari']) {
+    const html=await readFile(join(dir,folder,'index.html'),'utf8');
+    assert.ok(html.includes('id="clientId" value="'+clientId+'" readonly'));
+  }
+  await buildCloud(dir);
+  assert.ok(!(await readFile(join(dir,'Chromium','index.html'),'utf8')).includes(clientId));
 });
 
 // 只给后台脚本注入模拟的事件、标签页和同步方法，不加载实际的网络客户端。

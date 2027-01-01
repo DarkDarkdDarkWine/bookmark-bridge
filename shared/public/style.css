@@ -46,17 +46,17 @@ h2 { font-size: 19px; line-height: 1.4 }
 #sidebar .brand { padding: 0 12px; min-height: 78px }
 #openMenu, #closeMenu, #scrim { display: none }
 nav { margin: 15px 0 12px }
-nav button, #folders button, .sidebar-foot button {
+nav button, #folders .folder-link, .sidebar-foot button {
   width: 100%; font-size: 14px; min-height: 40px; justify-content: flex-start; gap: 11px;
   border-radius: 9px; padding: 7px 12px; text-align: left; margin-bottom: 2px; color: #3c504a;
 }
-nav button:hover, #folders button:hover, .sidebar-foot button:hover { background: #e7ede5 }
-nav button.active, #folders button.active { color: #095b48; background: #d6e9dc; font-weight: 620 }
+nav button:hover, #folders .folder-link:hover, .sidebar-foot button:hover { background: #e7ede5 }
+nav button.active, #folders .folder-link.active { color: #095b48; background: #d6e9dc; font-weight: 620 }
 nav span, .number { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums }
 .active .number, .active span { color: inherit }
 .section-label { display: flex; align-items: center; justify-content: space-between; color: var(--muted); padding: 8px 3px 6px 12px; font-size: 13px; font-weight: 560; border-top: 1px solid var(--line) }
 #folders { flex: 1; overflow: auto; overscroll-behavior: contain; padding-bottom: 20px; scrollbar-width: thin; scrollbar-color: #c8d5ca transparent }
-#folders button { min-height: 37px }
+#folders .folder-link { min-height: 37px }
 #folders .icon { color: #6f897e; stroke-width: 1.6 }
 #folders .active .icon { color: var(--accent) }
 ul { list-style: none; padding: 0 }
@@ -88,19 +88,20 @@ kbd { white-space: nowrap; border: 1px solid var(--line); border-radius: 5px; pa
 .heading > div { min-width: 0 }
 #parentPath { font-size: 13px; margin-bottom: 6px; overflow-wrap: anywhere }
 .options { margin: 8px 0 22px; font-size: 13px; color: var(--muted) }
-#sort { padding: 6px; border-color: transparent; font-weight: 500; background: transparent; max-width: 55% }
+#sort { padding: 5px 0; margin: 0; width: auto; border-color: transparent; font-size: 13px; font-weight: 500; color: var(--ink); background: transparent }
 #sort:hover { border-color: var(--line); background: #fff }
 .group + .group { margin-top: 32px }
 .group h2 { display: flex; align-items: center; gap: 9px; font-size: 16px; font-weight: 610; margin-bottom: 13px; overflow-wrap: anywhere }
 .group h2 .icon { color: var(--accent); fill: #dbece2 }
 .group h2 small { font-weight: 450; font-variant-numeric: tabular-nums }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 242px), 1fr)); gap: 12px }
-.bookmark {
-  display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 80px; padding: 15px 12px 15px 16px;
+.card {
+  display: flex; align-items: center; min-width: 0; padding-right: 6px;
   border: 1px solid var(--line); border-radius: 13px; background: #fff;
   box-shadow: 0 2px 4px #26483103; transition: border-color .16s, box-shadow .16s, transform .16s;
 }
-.bookmark:hover { border-color: #afcabc; box-shadow: 0 4px 12px #2047330b; transform: translateY(-1px) }
+.card:hover { border-color: #afcabc; box-shadow: 0 4px 12px #2047330b; transform: translateY(-1px) }
+.bookmark { display: flex; align-items: center; gap: 12px; min-height: 78px; padding: 14px 4px 14px 15px; min-width: 0; flex: 1; border-radius: 12px }
 .bookmark > div { min-width: 0; flex: 1 }
 .bookmark bdi { font-size: 14px; font-weight: 580 }
 .bookmark small { margin-top: 3px }
@@ -136,6 +137,8 @@ footer { margin-top: 42px; border-top: 1px solid var(--line); font-size: 12px; p
 #deviceCode { display: block; font: 650 26px/1.5 ui-monospace, monospace; letter-spacing: .14em; text-align: center; padding-top: 20px; overflow-wrap: anywhere; user-select: all }
 label { display: block; margin-top: 17px; font-size: 14px; font-weight: 550 }
 label input, label select { display: block; width: 100%; margin-top: 6px; font-size: 15px; font-weight: 400 }
+#sandboxLabel { display: flex; align-items: center; gap: 8px; cursor: pointer }
+#sandbox { width: 17px; height: 17px; margin: 0; accent-color: var(--accent) }
 input[type=file] { padding: 7px; font-size: 13px; color: var(--muted) }
 input::file-selector-button { padding: 6px 10px; border: 0; border-radius: 6px; margin-right: 9px; background: #eaf2eb; color: var(--accent); cursor: pointer }
 dialog { width: min(480px, calc(100% - 30px)); max-height: 92dvh; box-shadow: 0 16px 60px #081d1c25 }
@@ -180,4 +183,63 @@ dd + dt { margin-top: 13px }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important }
+}
+
+/* 页内显示方式和共享目录顺序分别控制。 */
+.heading-title, .arrange, #sortLabel, .folder-line, .row-controls { display: flex; align-items: center; gap: 8px; min-width: 0 }
+.heading-title h1 { min-width: 0 }
+#sortLabel { margin: 0; color: var(--muted); font-size: 13px; font-weight: 400; white-space: nowrap }
+.arrange { gap: 15px }
+#manage { padding: 6px 10px; border: 1px solid #d6dfd6; background: white; border-radius: 8px; color: #405950; white-space: nowrap }
+#manage .icon { width: 15px; height: 15px }
+#manage[aria-pressed=true], #manage:hover { background: var(--soft); color: var(--accent); border-color: #c9dfd0 }
+#viewHint { color: var(--muted); margin: -5px 0 16px; font-size: 13px }
+.parent-link, .open-folder { font-weight: 560; color: var(--accent); text-align: left; overflow-wrap: anywhere }
+.parent-link { margin-right: 12px }
+.parent-link:hover, .open-folder:hover { text-decoration: underline; text-underline-offset: .23em }
+.folder-line { gap: 1px }
+#folders .folder-link { flex: 1; width: auto; padding-right: 8px }
+.edit-entry { width: 30px; height: 30px; color: #7e9288 }
+.edit-entry .icon, #folders .edit-entry .icon { width: 15px; height: 15px; stroke-width: 1.6 }
+.edit-entry:hover, .card:hover .edit-entry { color: var(--accent) }
+#folders .edit-entry:hover { background: #dae9dd }
+#disputes span { color: #905417 }
+.record-list { background: white; border: 1px solid var(--line); list-style: none; margin: 0; padding: 0; border-radius: 13px }
+.record-list:empty { display: none }
+.record { display: flex; gap: 13px; align-items: center; padding: 13px 18px; font-size: 14px }
+.record + .record { border-top: 1px solid var(--line) }
+.record > .icon { color: #658578 }
+.record:hover { background: #f1f6f080 }
+.ordinal { text-align: right; min-width: 22px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums }
+.record-info { min-width: 0; flex: 1; overflow-wrap: anywhere }
+.record-info strong { font-weight: 550 }
+.record-info small { display: block; margin-top: 2px }
+.record-info p { margin-top: 6px; font-size: 14px; white-space: pre-wrap }
+.row-controls .primary, .row-controls .secondary { padding: 6px 12px; min-height: 34px; font-size: 13px }
+.row-controls .edit-entry { width: 36px; height: 36px; background: #f1f5f0; color: var(--accent) }
+.row-controls .edit-entry:hover { background: var(--soft) }
+#positionHint { display: block; margin-top: 6px }
+#restoreNote { font-size: 14px; overflow-wrap: anywhere }
+input:read-only:not([type=file]) { background: #f5f7f4; color: var(--muted) }
+.danger-link { color: #a4382b; font-size: 14px; margin-right: auto }
+.danger-link:hover { text-decoration: underline; text-underline-offset: .25em }
+.primary.danger { background: #ab392b }
+.primary.danger:hover { background: #8e2b20 }
+#review .attention { color: #912f23; background: #fff1ec; padding: 12px 14px; border-radius: 10px }
+#summary dd { white-space: pre-wrap }
+.actions { flex-wrap: wrap }
+@media (max-width: 610px) {
+  .options, .arrange { flex-wrap: wrap; gap: 8px }
+  .options { padding-top: 5px }
+  .arrange { flex: 1 0 auto; justify-content: flex-end }
+  #sortLabel { gap: 4px }
+  .record { flex-wrap: wrap; padding: 12px; gap: 9px }
+  .record-info { flex-basis: 45% }
+  .row-controls { margin-left: auto }
+  .ordinal { min-width: 14px }
+  .bookmark { padding-right: 4px }
+  .edit-entry { width: 36px; height: 36px }
+}
+@media (max-width: 450px) {
+  .arrange:not(:has(#sortLabel[hidden])) { justify-content: space-between; flex-basis: 100% }
 }

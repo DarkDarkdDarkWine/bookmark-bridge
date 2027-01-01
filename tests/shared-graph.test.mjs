@@ -16,9 +16,9 @@ const tokens={access_token:'test-access',refresh_token:'test-refresh',expires_in
 const active=()=>({clientId,accessToken:tokens.access_token,refreshToken:tokens.refresh_token,expiresAt:Date.now()+3600000});
 const response=(value,status=200,headers)=>Response.json(value,{status,headers});
 const denied=()=>response({error:'forbidden'},403);
-function fake(responses,auth=null) {
+function fake(responses,auth=null,sandbox) {
   const log=[],saved=[];
-  const graph=createGraph({getAuth:async()=>auth,saveAuth:async value=>{auth=value;saved.push(value);},
+  const graph=createGraph({sandbox,getAuth:async()=>auth,saveAuth:async value=>{auth=value;saved.push(value);},
     request:async (url,options)=>{
       log.push({url,options,headers:new Headers(options.headers)});
       const result=responses.shift();
@@ -100,6 +100,39 @@ test('按页只列举应用文件夹下的协议文件，保留 etag 但不泄�
     assert.equal(call.options.redirect,'error');assert.equal(call.options.credentials,'omit');
   }
 });
+test('同一摘要的测试与正式文件按云端原名隔离，下载前再次核验，写入不接受外部指定前缀',async()=>{
+  const trial={...metadata,id:'0123!456',name:'bb-test-'+'a'.repeat(64)+'.json',eTag:'"test"',
+    '@microsoft.graph.downloadUrl':'https://my.microsoftpersonalcontent.com/test'};
+  const mixed=[metadata,trial,{...trial,name:'bb-test-test-'+'a'.repeat(64)+'.json'},
+    {...trial,name:'bb-test-'+'a'.repeat(63)+'.json'},{...trial,name:trial.name.toUpperCase()}];
+  for (const sandbox of [undefined,false,true]) {
+    const [own,other]=sandbox ? [trial,metadata] : [metadata,trial];
+    const {graph,log}=fake([response({value:mixed}),response(other),response({...other,id:own.id}),
+      response(own),new Response(text),response(own,201),response(other,201),response({},409)],active(),sandbox);
+    assert.deepEqual(await graph.list(),[{name,id:own.id,size:own.size,etag:own.eTag}]);
+    await assert.rejects(graph.get(other.id),/已变更/);
+    await assert.rejects(graph.get(own.id),/已变更/);
+    assert.equal(log.length,3);
+    assert.equal(await graph.get(own.id),text);
+    assert.equal(log[4].url,own['@microsoft.graph.downloadUrl']);
+    await assert.rejects(graph.put(trial.name,text),/文件名/);
+    assert.equal(log.length,5);
+    assert.deepEqual(await graph.put(name,text),{created:true,id:own.id,etag:own.eTag});
+    await assert.rejects(graph.put(name,text),/响应无效/);
+    assert.deepEqual(await graph.put(name,text),{created:false});
+    assert.equal(log.length,8);
+    for (const call of log.slice(5)) {
+      assert.equal(call.url,app+':/'+own.name+':/content?@microsoft.graph.conflictBehavior=fail');
+      assert.equal(call.options.method,'PUT');
+      assert.equal(call.headers.get('If-None-Match'),'*');
+    }
+  }
+});
+test('非布尔的测试模式配置不能隐式切换文件范围',()=>{
+  for (const sandbox of [null,0,1,'false','true',{}]) {
+    assert.throws(()=>fake([],active(),sandbox),/测试模式/);
+  }
+});
 test('分页拒绝跨站、跨路径和循环链接，不向其他站点发送令牌',async()=>{
   for(const link of ['https://example.org/',drive+'root/children',
       'https://graph.microsoft.com.example.org/v1.0/me/drive/special/approot/children',
@@ -112,7 +145,8 @@ test('分页拒绝跨站、跨路径和循环链接，不向其他站点发送�
   await assert.rejects(graph.list(),/重复/);assert.equal(log.length,2);
 });
 test('从 Graph 获取文件元数据，下载使用独立无 Cookie 无 Authorization 的请求',async()=>{
-  for(const host of ['example.files.1drv.com','test.storage.live.com','example.livefilestore.com']) {
+  for(const host of ['example.files.1drv.com','test.storage.live.com','example.livefilestore.com',
+      'my.microsoftpersonalcontent.com']) {
     const target='https://'+host+'/sample?key=temporary';
     const {graph,log}=fake([response({...item,'@microsoft.graph.downloadUrl':target}),new Response(text)],active());
     assert.equal(await graph.get(item.id),text);
@@ -125,6 +159,7 @@ test('从 Graph 获取文件元数据，下载使用独立无 Cookie 无 Authori
 });
 test('拒绝文件名、标识、域名、协议、大小、编码及下载完整性异常，不泄露临时地址',async()=>{
   for(const link of ['https://extra-files.1drv.com/x','https://test.files.1drv.com.evil.test/x',
+      'https://extra.my.microsoftpersonalcontent.com/x','https://my.microsoftpersonalcontent.com.evil.test/x',
       'https://evil.test@test.files.1drv.com/x','http://test.files.1drv.com/x',null]) {
     const {graph,log}=fake([response({...metadata,'@microsoft.graph.downloadUrl':link})],active());
     await assert.rejects(graph.get(item.id));assert.equal(log.length,1);

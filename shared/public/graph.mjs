@@ -6,6 +6,7 @@ const app = drive + '/special/approot';
 const children = app + '/children';
 const scope = 'offline_access Files.ReadWrite.AppFolder';
 const nameRule = /^bb-[a-f0-9]{64}\.json$/;
+const sandboxNameRule = /^bb-test-[a-f0-9]{64}\.json$/;
 const itemRule = /^[a-zA-Z0-9_!-]{1,256}$/;
 const clientRule = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const maxBytes = 4 * 1024 * 1024;
@@ -35,7 +36,8 @@ function verification(raw) {
 }
 function download(raw) {
   const url = https(raw);
-  check(['files.1drv.com','storage.live.com','livefilestore.com'].some(domain =>
+  check(url.hostname === 'my.microsoftpersonalcontent.com' ||
+    ['files.1drv.com','storage.live.com','livefilestore.com'].some(domain =>
     url.hostname === domain || url.hostname.endsWith('.' + domain)),
     'OneDrive 下载地址不在允许的站点范围。');
   return url.href;
@@ -54,8 +56,8 @@ function status(response) {
   if (response.status === 429) throw new Error('OneDrive 请求过于频繁，请稍后再试。');
   check(response.ok,'OneDrive 请求未成功，请稍后重试。');
 }
-function fileItem(item) {
-  return item && typeof item.name === 'string' && nameRule.test(item.name) &&
+function fileItem(item, remoteNameRule) {
+  return item && typeof item.name === 'string' && remoteNameRule.test(item.name) &&
     typeof item.id === 'string' && itemRule.test(item.id) && item.file &&
     !item.folder && !item.remoteItem && !item.deleted &&
     Number.isSafeInteger(item.size) && item.size >= 0;
@@ -85,7 +87,10 @@ async function limitedText(response) {
   throw new Error(tooLarge);
 }
 
-export function createGraph({getAuth, saveAuth, request = fetch}) {
+export function createGraph({getAuth, saveAuth, request = fetch, sandbox = false}) {
+  check(typeof sandbox === 'boolean','OneDrive 测试模式设置无效。');
+  // 只有 Graph 层转换测试文件名。列表和下载都按当前模式核验云端原名。
+  const remoteNameRule = sandbox ? sandboxNameRule : nameRule;
   async function send(url, options = {}, wait = 30000) {
     try {
       return await request(url, {
@@ -189,7 +194,9 @@ export function createGraph({getAuth, saveAuth, request = fetch}) {
       const data=await json(response);
       check(Array.isArray(data?.value));
       for (const item of data.value) {
-        if (fileItem(item)) files.push({name:item.name,id:item.id,size:item.size,etag:tag(item)});
+        if (!fileItem(item,remoteNameRule)) continue;
+        const name=sandbox ? item.name.replace(/^bb-test-/,'bb-') : item.name;
+        files.push({name,id:item.id,size:item.size,etag:tag(item)});
       }
       page=data['@odata.nextLink']==null ? null : nextPage(data['@odata.nextLink']);
     }
@@ -201,7 +208,7 @@ export function createGraph({getAuth, saveAuth, request = fetch}) {
       '?$select=id,name,size,file,folder,remoteItem,deleted,@microsoft.graph.downloadUrl');
     status(meta);
     const item=await json(meta);
-    check(fileItem(item) && item.id===id,'OneDrive 文件不存在或已变更。');
+    check(fileItem(item,remoteNameRule) && item.id===id,'OneDrive 文件不存在或已变更。');
     check(fits(item.size),tooLarge);
     // Graph /content 会 302 跳转，改用预授权 URL，绝不发送 Bearer、Cookie 或来源页面。
     const response=await send(download(item['@microsoft.graph.downloadUrl']));
@@ -214,14 +221,15 @@ export function createGraph({getAuth, saveAuth, request = fetch}) {
   async function put(name,text) {
     check(typeof name==='string' && nameRule.test(name),'同步文件名无效。');
     check(typeof text==='string' && text.length && fits(new TextEncoder().encode(text).byteLength),tooLarge);
-    const result=await authorized(app+':/'+name+':/content?@microsoft.graph.conflictBehavior=fail',{
+    const remoteName=sandbox ? name.replace(/^bb-/,'bb-test-') : name;
+    const result=await authorized(app+':/'+remoteName+':/content?@microsoft.graph.conflictBehavior=fail',{
       method:'PUT',headers:{'If-None-Match':'*','Content-Type':'application/json;charset=utf-8'},body:text
     });
     if ([409,412].includes(result.status)) return {created:false};
     status(result);
     check(result.status===201,'OneDrive 未确认新建文件，请重新核验。');
     const item=await json(result);
-    check(item?.name===name && typeof item.id==='string' && itemRule.test(item.id));
+    check(item?.name===remoteName && typeof item.id==='string' && itemRule.test(item.id));
     return {created:true,id:item.id,etag:tag(item)};
   }
   return {begin,list,get,put};

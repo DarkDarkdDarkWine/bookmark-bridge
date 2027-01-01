@@ -4,10 +4,11 @@ import {fileURLToPath} from 'node:url';
 import {crc32, deflateSync} from 'node:zlib';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
-const modules = ['index.html','app.js','style.css','background.js','client.mjs','graph.mjs','store.mjs','engine.mjs'];
+const modules = ['index.html','app.js','style.css','background.js','client.mjs','graph.mjs','store.mjs','engine.mjs','records.mjs'];
 const origins = [
   'https://login.microsoftonline.com', 'https://graph.microsoft.com',
-  'https://*.files.1drv.com', 'https://*.storage.live.com', 'https://*.livefilestore.com'
+  'https://*.files.1drv.com', 'https://*.storage.live.com', 'https://*.livefilestore.com',
+  'https://my.microsoftpersonalcontent.com'
 ];
 // 扩展的 *. 域名权限包含其根域，CSP 的 *. 只匹配下级域名。
 const connections = origins.flatMap(origin => origin.includes('*.') ? [origin,origin.replace('*.','')] : [origin]);
@@ -21,7 +22,7 @@ function manifest(background) {
   return {
     manifest_version:3,
     name:'书签桥 · 云同步',
-    version:'0.7.0',
+    version:'0.8.0',
     description:'在插件内使用同一份 OneDrive 加密收藏，不读取或修改浏览器原生书签。',
     permissions:['storage','alarms'],
     host_permissions:origins.map(origin => origin+'/*'),
@@ -77,12 +78,20 @@ async function directory(path) {
   if (!(await lstat(path)).isDirectory()) throw new Error('云同步构建目录无效。');
 }
 
-export async function buildCloud(output=join(root,'cloud-extension')) {
+export async function buildCloud(output=join(root,'cloud-extension'), {clientId=''}={}) {
+  if (typeof clientId !== 'string' || (clientId && !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(clientId))) {
+    throw new Error('仅可预填微软应用的公开客户端 ID。');
+  }
   const files = new Map();
   for (const name of [...modules,'audit-html.mjs']) {
     const path = join(root,name==='audit-html.mjs' ? 'extension' : 'shared/public',name);
     if (!(await lstat(path)).isFile()) throw new Error('云同步源码无效。');
     files.set(name,await readFile(path));
+  }
+  if (clientId) {
+    const html = files.get('index.html').toString();
+    if (!html.includes('id="clientId"')) throw new Error('未找到微软应用 ID 表单。');
+    files.set('index.html',Buffer.from(html.replace('id="clientId"',`id="clientId" value="${clientId}" readonly`)));
   }
   for (const [size,name] of Object.entries(icons)) files.set(name,icon(Number(size)));
   await directory(output);
@@ -102,4 +111,6 @@ export async function buildCloud(output=join(root,'cloud-extension')) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) await buildCloud();
+if (process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
+  await buildCloud(undefined,{clientId:process.env.BOOKMARK_BRIDGE_CLIENT_ID});
+}
