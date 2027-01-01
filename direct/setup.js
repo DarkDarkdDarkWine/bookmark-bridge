@@ -1,10 +1,11 @@
 function setupMode() {
   const online=!!chrome.runtime.getManifest().oauth2;
+  if(!online)$('gateTitle').textContent='试用书签桥';
   $('onlineInfo').hidden=!online;
   $('offlineInfo').hidden=online;
   $('connect').disabled=!online;
   $('forget').hidden=!state.locked;
-  $('gateNote').textContent=state.locked?'本机保留了加密缓存，请连接原 Google 账号。':'用自己的 Google Drive 同步不同浏览器的书签。';
+  $('gateNote').textContent=state.locked?'本机保留了加密缓存，请连接原 Google 账号。':'通过 Google Drive 同步浏览器书签。';
 }
 async function connect(demo) {
   if(authorizing)return;
@@ -44,6 +45,7 @@ async function connect(demo) {
     $('setupForm').inert=false;
     $('setupForm').hidden=false;
     $('gateTitle').textContent=state?.locked?'重新连接收藏':'连接你的收藏';
+    if(!ready())setupMode();
     authorizing=false;
   }
 }

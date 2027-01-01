@@ -3,7 +3,7 @@ import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
-const modules = ['index.html','app.js','style.css','background.js','client.mjs','graph.mjs','store.mjs','engine.mjs','records.mjs'];
+const modules = ['index.html','bridge.svg','app.js','style.css','background.js','client.mjs','graph.mjs','store.mjs','engine.mjs','records.mjs'];
 const origins = [
   'https://login.microsoftonline.com', 'https://graph.microsoft.com',
   'https://*.files.1drv.com', 'https://*.storage.live.com', 'https://*.livefilestore.com',

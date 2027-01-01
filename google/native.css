@@ -1,8 +1,8 @@
 #nativePanel { padding:26px; width:min(500px,94vw); overflow:auto; max-height:90vh }
 #nativePanel p:not(:empty) { margin:14px 0; font-size:14px; line-height:1.65 }
 #nativePanel .native-actions { display:flex; gap:10px; flex-wrap:wrap }
-#nativePanel #nativeSummary:not(:empty) { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ink); background:#eff5ef; padding:14px 16px; border-radius:10px; max-height:30vh; overflow:auto }
-#nativePanel #nativeError { color:#a13e22 }
+#nativePanel #nativeSummary:not(:empty) { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ink); background:var(--soft); padding:14px 16px; border-radius:10px; max-height:30vh; overflow:auto }
+#nativePanel #nativeError { color:var(--red) }
 #nativePanel #nativeNote { color:var(--accent) }
 #nativePanel #nativeConfirm { width:100% }
-#status[data-mode="attention"] { color:#a13e22 }
+#status[data-mode="attention"] { color:var(--red) }

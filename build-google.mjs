@@ -22,7 +22,7 @@ export async function googleFiles() {
   policy.extension_pages=policy.extension_pages.replace(/connect-src [^;]+$/,'connect-src '+sites.join(' '));
   const files=new Map([['manifest.json',JSON.stringify(bundle,null,2)+'\n']]);
   for (const [n,file] of Object.entries(bundle.icons)) files.set(file,await icon(Number(n)));
-  for (const file of ['gdrive.mjs','engine.mjs','records.mjs']) {
+  for (const file of ['bridge.svg','gdrive.mjs','engine.mjs','records.mjs']) {
     files.set(file,await source('shared/public/'+file));
   }
   const read=async path=>(await source(path)).toString();

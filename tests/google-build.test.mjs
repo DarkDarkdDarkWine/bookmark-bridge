@@ -22,7 +22,7 @@ test('Google 版只构建 Chromium，限定脚本站点权限、表单和本机�
   assert.deepEqual(m.background,{service_worker:'background.js',type:'module'});
   assert(!m.content_scripts&&!m.optional_permissions&&!m.externally_connectable);
   const names=await readdir(folder);
-  assert.equal(names.length,23);
+  assert.equal(names.length,24);
   assert.match(await read('background.js'),/onCreated.*onChanged.*onMoved.*onRemoved/);
   assert.match(await read('app.js'),/native-state/);
   assert.ok(!names.includes('graph.mjs')&&!names.includes('Code.gs'));

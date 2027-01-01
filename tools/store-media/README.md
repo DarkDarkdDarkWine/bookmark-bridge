@@ -21,3 +21,5 @@ node tools/store-media/generate.mjs
 | 大宣传图 | `promo-1400x560.png` | 1400 × 560 |
 
 宣传图由 [artwork.mjs](artwork.mjs) 绘制，中央图标来自 [品牌文件](../../brand/icon-512.png)。提交时请复核 [Chrome Web Store 图片规范](https://developer.chrome.com/docs/webstore/images) 和 [Microsoft Edge Add-ons 提交规范](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension)。
+
+[连接页面](../../docs/store-media/00-connect.png)与[暗色列表](../../docs/store-media/05-library-dark.png)是额外的界面预览，分别取自 `node tools/check-ui.mjs` 及 `node tools/check-ui.mjs --edge` 输出的 `chrome/1280x800-light/gate.png` 和 `edge/1280x800-dark/library.png`。

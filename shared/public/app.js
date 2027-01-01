@@ -106,6 +106,29 @@ function pencil(entry) {
   edit.append(icon('pencil'));
   return edit;
 }
+const foldedGroups=new Set(), foldedFolders=new Set();
+$('shortcut').textContent=/Mac|iPhone|iPad/.test(navigator.platform)?'⌘ K':'Ctrl K';
+function density(compact) {
+  $('library').classList.toggle('compact',compact);
+  const button=$('density');
+  button.title=compact?'切换到舒展列表':'切换到紧凑列表';
+  button.setAttribute('aria-pressed',String(compact));
+  button.querySelector('use').setAttribute('href',compact?'#i-open':'#i-density');
+}
+density(false);
+$('density').onclick=()=>density(!$('library').classList.contains('compact'));
+function disclosure(toggle, target, folded, id, label) {
+  function render() {
+    target.hidden=folded.has(id);
+    toggle.setAttribute('aria-expanded',String(!target.hidden));
+    toggle.setAttribute('aria-label',(target.hidden?'展开':'收起')+'「'+label+'」');
+  }
+  toggle.onclick=()=>{
+    if(folded.has(id))folded.delete(id);else folded.add(id);
+    render();
+  };
+  render();
+}
 function drawFolders() {
   function list(dir) {
     const ul = node('ul');
@@ -117,7 +140,14 @@ function drawFolders() {
       button.onclick = () => choose(item.id, false, view === 'manage' ? 'manage' : 'browse');
       line.append(button, pencil(item));
       li.append(line);
-      if (item.children.length) li.append(list(item));
+      if (item.children.length) {
+        const toggle=node('button',null,'fold');
+        toggle.append(icon('chevron'));
+        line.prepend(toggle);
+        const sub=list(item);
+        disclosure(toggle,sub,foldedFolders,item.id,item.title);
+        li.append(sub);
+      }
       ul.append(li);
     }
     return ul;
@@ -128,7 +158,17 @@ function drawFolders() {
   $('trashCount').textContent = state.trash?.length ?? 0;
   $('disputeCount').textContent = state.disputes?.length ?? 0;
 }
-function card(book, grouped) {
+// 仅随包提供示例站点的图标。真实网址使用本地图形，不发起站点图标请求。
+const examples=new Map([
+  ['design.example.com','sketch'],['color.example.org','swatches'],['type.example.net','type'],
+  ['docs.example.com','paper'],['board.example.net','board'],['api.example.org','code'],['read.example.org','reading']
+]);
+function siteIcon(host) {
+  const mark=icon((state.demo&&examples.get(host))||'globe');
+  mark.classList.add('site-mark');
+  return mark;
+}
+function bookmarkRow(book, grouped) {
   const link = node(book.address ? 'a' : 'div', null, 'bookmark');
   const host = book.address?.hostname.replace(/^www\./i, '') || '不支持的网址';
   if (book.address) {
@@ -137,15 +177,19 @@ function card(book, grouped) {
     link.rel = 'noopener noreferrer';
     link.title = book.title + '\n' + book.url;
   }
-  const color = Array.from(host).reduce((sum, c) => sum + c.codePointAt(0), 0) % 6;
-  const mark = node('span', host.charAt(0).toUpperCase(), 'mark tone' + color);
-  mark.setAttribute('aria-hidden', 'true');
-  const text = node('div');
   const location = !grouped && book.dir.path.length ? ' · ' + book.dir.path.join(' › ') : '';
-  text.append(node('bdi', book.title || host, 'truncate'), node('small', host + location, 'truncate'));
-  link.append(mark, text);
-  const shell = node('div', null, 'card');
-  shell.append(link, pencil(book));
+  const name=node('bdi',book.title||host,'truncate');
+  link.append(siteIcon(host),name,node('small',host+location,'truncate'));
+  const shell=node('div',null,'book-row');
+  const copy=button(null,'icon-button copy-link',async()=>{
+    try {await navigator.clipboard.writeText(book.url);toast('网址已复制');}
+    catch {toast('浏览器未允许复制，请右键点击书签复制链接。');}
+  });
+  copy.title='复制网址';
+  copy.setAttribute('aria-label','复制「'+book.title+'」的网址');
+  copy.append(icon('copy'));
+  if(book.address)shell.append(link,copy,pencil(book));
+  else shell.append(link,pencil(book));
   return shell;
 }
 const locationName = id => dirs.get(id)?.path.join(' › ') || '顶层';
@@ -160,7 +204,8 @@ function showList(selected, terms) {
   const list = node('ol', null, 'record-list');
   $('heading').textContent = sorting ? (current === 'root' ? '顶层顺序' : selected.title) : trash ? '回收站' : '待处理冲突';
   $('count').textContent = (terms.length ? '找到 ' : '共 ') + items.length + ' 项';
-  note('viewHint', sorting ? '点铅笔可调整位置或移动到其他文件夹。这里的顺序会同步到所有已连接端。'
+  note('viewHint', state.demo && (sorting || trash) ?
+    (sorting?'点铅笔调整顺序或移动到其他文件夹。':'可以恢复到原位置或其他文件夹。')+'仅在本机示例中生效。' : sorting ? '点铅笔可调整位置或移动到其他文件夹。这里的顺序会同步到所有已连接端。'
     : trash ? '恢复时会优先使用原来的位置，也可以另选文件夹。恢复操作会同步到所有已连接端。'
     : '逐项查看不同设备上的修改。先选择处理方式，核对预览后再确认。');
   if (sorting && current !== 'root') {
@@ -170,7 +215,7 @@ function showList(selected, terms) {
     const row = node('li', null, 'record'), body = node('div', null, 'record-info');
     const controls = node('div', null, 'row-controls');
     if (sorting) {
-      row.append(node('span', item.position + 1, 'ordinal'), icon(item.children ? 'folder' : 'book'));
+      row.append(node('span', item.position + 1, 'ordinal'), item.children ? icon('folder') : siteIcon(item.address?.hostname));
       if (item.children) {
         body.append(button(item.title, 'open-folder', () => choose(item.id, false, 'manage')),
           node('small', item.count + ' 条书签'));
@@ -178,7 +223,7 @@ function showList(selected, terms) {
       controls.append(pencil(item));
     } else if (trash) {
       const at = item.at ? new Date(item.at).toLocaleString('zh-CN') : '';
-      row.append(icon(item.url ? 'book' : 'folder'));
+      row.append(item.url ? siteIcon(address(item.url)?.hostname) : icon('folder'));
       body.append(node('strong', item.title), node('small', item.url || sizeText(item)),
         node('small', '原位置　' + (item.path || '顶层') + ' · ' + at));
       controls.append(button('恢复', 'secondary restore-entry', () => openEntry(!item.url, item, 'restore')));
@@ -214,6 +259,11 @@ function showResults() {
   $('manage').setAttribute('aria-pressed', String(sorting));
   $('manageLabel').textContent = sorting ? '返回浏览' : '整理顺序';
   $('sortLabel').hidden = !browsing;
+  $('density').hidden = !browsing;
+  for(const el of document.querySelectorAll('nav button,.folder-link')){
+    if(el.classList.contains('active'))el.setAttribute('aria-current','page');
+    else el.removeAttribute('aria-current');
+  }
   $('search').placeholder = library ? '搜索名称、网址或文件夹' : view === 'trash' ? '搜索回收站' : '搜索待处理冲突';
   $('clearSearch').hidden = !terms.length;
   note('parentPath', selected.path.slice(0,-1).join(' › '));
@@ -226,7 +276,7 @@ function showResults() {
   if (sort === 'name') items.sort((a,b) => a.title.localeCompare(b.title, 'zh-CN', {numeric:true}));
   const title = recentOnly ? '最近添加' : current === 'root' ? '全部书签' : selected.title;
   $('heading').textContent = title;
-  $('count').textContent = (terms.length ? '找到 ' : '共 ') + items.length + ' 条书签';
+  $('count').textContent = (terms.length ? '找到 ' : '') + items.length + ' 条';
   const grouped = sort === 'group', groups = new Map();
   if (grouped) {
     for (const dir of dirs.values()) groups.set(dir, []);
@@ -236,13 +286,18 @@ function showResults() {
   for (const [dir, rows] of groups) {
     if (!rows.length) continue;
     const section = node('section', null, 'group');
+    const grid = node('div',null,'book-list');
     if (grouped) {
       const h = node('h2');
-      h.append(icon('folder'), node('span', dir.path.join(' › ') || '顶层书签'), node('small', rows.length));
+      const path=dir.path.join('  ›  ')||'顶层书签';
+      const toggle=node('button',null,'group-title');
+      toggle.append(icon('folder'),node('span',path),node('small',rows.length),icon('chevron'));
+      if(terms.length)foldedGroups.delete(dir.id);
+      disclosure(toggle,grid,foldedGroups,dir.id,path);
+      h.append(toggle);
       section.append(h);
     }
-    const grid = node('div', null, 'cards');
-    for (const book of rows) grid.append(card(book, grouped));
+    for (const book of rows) grid.append(bookmarkRow(book, grouped));
     section.append(grid);
     fragment.append(section);
   }
@@ -255,7 +310,13 @@ $('search').oninput = $('sort').onchange = showResults;
 $('clearSearch').onclick = () => { $('search').value = ''; showResults(); $('search').focus(); };
 document.addEventListener('keydown', event => {
   if (!ready() || $('dialog').open) return;
-  if (event.key === 'Escape') menu(false);
+  if(document.querySelector('dialog[open]'))return;
+  if(event.key==='Escape')menu(false);
+  if(event.key==='/'&&!event.metaKey&&!event.ctrlKey&&!event.altKey&&!event.target.closest('input,select,textarea')){
+    event.preventDefault();
+    menu(false);
+    $('search').focus();
+  }
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     menu(false);
@@ -407,7 +468,7 @@ function requestPreview(makeData) {
     $('impact').classList.toggle('attention', destructive);
     const impact = destructive ? '确认后，所选项目及其内容会从收藏中移至回收站，其他已连接端也会同步移除。' :
       '确认后，其他已连接的浏览器也会同步这次变更。';
-    note('impact', state.demo ? impact + ' 当前为本机示例，不上传。' : impact);
+    note('impact', state.demo ? (destructive ? '将移入本机示例的回收站，可随时恢复。' : '本次变更只在本机示例中生效。') : impact);
     const fields = [['名称', result.title || original.title]];
     if (result.url) fields.push(['网址', result.url]);
     if (mode === 'edit') {
@@ -427,7 +488,7 @@ function requestPreview(makeData) {
     } else if (mode !== 'add' && (result.books != null || result.folders != null)) {
       fields.push(['影响范围', sizeText(result)]);
     }
-    if (mode !== 'resolve' && result.description) fields.push(['说明', result.description]);
+    if (mode !== 'resolve' && result.description && !state.demo) fields.push(['说明', result.description]);
     $('summary').replaceChildren(...fields.flatMap(([label, value]) => [node('dt', label), node('dd', value)]));
     $('dialog').scrollTop = 0;
   });
@@ -465,6 +526,8 @@ function status() {
   $('lockLabel').textContent = state.demo ? '退出示例' : state.sandbox ? '退出联机测试' : '断开本机连接';
   $('lock').title = state.demo ? '回到初始设置' : state.sandbox ? '移除本机测试缓存和授权，保留云端测试记录' : '保留本机加密缓存和云端收藏';
   $('backup').textContent = '已留存 ' + (state.backupCount ?? 0) + ' 条加密记录' + (state.demo ? ' · 不上传' : '');
+  $('backup').hidden=!!state.demo;
+  $('scopeNote').textContent=state.demo?'示例保存在本机，退出后清除。':state.native?'原生书签已关联，编辑和删除会同步到其他设备。':'当前只同步收藏页中的变更。';
   const warning = failure || (offline ? '网络已断开，当前显示本机缓存。' : state.demo ? '' : state.message);
   const lines = warning ? [node('p', warning)] : [];
   if (state.sandbox) lines.push(node('p', '联机测试中。仅同步独立的测试库，请勿添加个人收藏。'));
@@ -510,6 +573,7 @@ function update(next) {
     $('setupForm').hidden = false;
     if (wasReady) {
       if ($('dialog').open) $('dialog').close();
+      foldedGroups.clear();foldedFolders.clear();
       $('results').replaceChildren();
       $('folders').replaceChildren();
       $('parentId').replaceChildren();

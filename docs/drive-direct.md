@@ -75,3 +75,9 @@ node build-store.mjs edge offline
 ### 生成可解压的安装包
 
 使用 Python 3.9+ 运行 `python3 tools/package-store.py chrome offline` 或 `python3 tools/package-store.py edge offline`。脚本先重新构建，再生成 ZIP、核对根目录中的清单并输出 SHA-256。ZIP 在 `store-build/`。离线预览包内容相同，解压后在对应浏览器中加载。Chrome 完成配置后可将模式改为 `test` 或 `release`。打包不会向商店提交任何内容。
+
+### 界面与快捷键
+
+按 `/` 或 `⌘ K`、`Ctrl K` 聚焦搜索。单击文件夹分组标题折叠列表，左栏文件夹前的箭头单独控制子目录。使用排列方式旁的行距按钮切换紧凑显示。悬停或用 Tab 聚焦书签行可复制网址、编辑或移动条目。深浅配色跟随系统。真实网址使用本地绘制的通用图标，示例包含随包提供的站点图形。
+
+按 CI 步骤准备 Playwright 后执行 `node tools/check-ui.mjs`，已安装 Edge 时再执行 `node tools/check-ui.mjs --edge`。脚本仅使用临时配置和内置示例。画面保存在本机的 `store-build/ui-check/`，不包含个人收藏。参考[连接页](store-media/00-connect.png)、[浅色列表](store-media/01-library.png)和[深色列表](store-media/05-library-dark.png)。

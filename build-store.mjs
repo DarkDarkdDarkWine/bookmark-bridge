@@ -51,7 +51,7 @@ export async function buildStore(output,{browser='chrome',clientId='',publicKey=
   files.set('native-panel.js',files.get('native-panel.js').replace('请另存密钥','请保留原 Drive 应用数据'));
   const page=replaceSection(files.get('index.html'),'    <p id="gateNote"','    <p id="gateError"',
     '    <p id="gateNote"></p>\n'+await read('setup.html'));
-  files.set('index.html',page.replace('⌘D','Ctrl+D 或 ⌘D').replace('<kbd>⌘ K</kbd>','<kbd>Ctrl / ⌘ K</kbd>')
+  files.set('index.html',page.replace('⌘D','Ctrl+D 或 ⌘D')
     .replace('      <button id="lock"',`      <button id="restoreFile" hidden><svg class="icon"><use href="#i-book"/></svg>从备份导出 HTML</button>
       <input type="file" id="backupFile" hidden accept=".bbcloud">
       <button id="reauth" hidden><svg class="icon"><use href="#i-sync"/></svg>重新授权</button>
@@ -67,9 +67,6 @@ export async function buildStore(output,{browser='chrome',clientId='',publicKey=
   app=replaceSection(app,"    $('gateNote').textContent = google",'    setupMode();','');
   files.set('app.js',app);
   files.set('style.css',files.get('style.css')+`
-#offlineInfo { padding: 12px; border-radius: 10px; background: #eff5f1 }
-.gate-panel a { color: #235d49; text-underline-offset: 3px }
-#forget { color: #913d22 }
 .privacy { max-width: 720px; margin: 4vh auto; padding: 24px; line-height: 1.8; overflow: auto; height: 92vh }
 .privacy h2 { margin: 24px 0 8px }
 .privacy p, .privacy li { margin: 12px 0 }
