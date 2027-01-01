@@ -104,6 +104,10 @@ test('Edge 测试与商店包只给授权服务和 Drive 联网权限，草稿�
   for(const release of [false,true]){
     const dir=join(root,release?'release':'test');
     const manifest=await buildStore(dir,{browser:'edge',...config,itemId,release,publicKey:release?'':publicKey});
+    assert.equal(manifest.default_locale,'zh_CN');
+    assert.equal(manifest.description,'__MSG_extensionDescription__');
+    const messages=JSON.parse(await readFile(join(dir,'_locales','zh_CN','messages.json'),'utf8'));
+    assert.match(messages.extensionDescription.message,/Google Drive/);
     assert.equal(manifest.key,release?undefined:publicKey);
     assert.equal(manifest.oauth2,undefined);
     assert.deepEqual(manifest.host_permissions,['https://www.googleapis.com/*',config.brokerOrigin+'/*']);
@@ -118,8 +122,8 @@ test('Edge 测试与商店包只给授权服务和 Drive 联网权限，草稿�
   for(const brokerOrigin of ['http://example.org','https://example.org/','https://user@example.org','https://example.org/*']){
     await assert.rejects(buildStore(join(root,'bad'),{browser:'edge',...config,itemId,publicKey,brokerOrigin}),/HTTPS/);
   }
-  const draft=await buildStore(join(root,'draft'),{draft:true});
-  assert.equal(draft.version,'0.99.0');
+  const draft=await buildStore(join(root,'draft'),{browser:'edge',draft:true});
+  assert.equal(draft.version,'0.99.1');
   assert.deepEqual(draft.permissions,[]);
   await assert.rejects(buildStore(join(root,'draft'),{draft:true,release:true}),/草稿/);
 });

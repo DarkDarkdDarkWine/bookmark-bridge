@@ -7,7 +7,25 @@ import {googleFiles} from './build-google.mjs';
 import {scope} from './direct/identity.mjs';
 
 const root=import.meta.dirname;
+const extensionName='书签桥 · Bookmark Bridge';
+const locale='zh_CN';
+const localeDir='_locales/'+locale;
 const read=name=>readFile(join(root,'direct',name),'utf8');
+// 仅遍历这两层语言目录。先核对父目录中的每个条目，再创建子目录和写入文件。
+async function prepareOutput(output,files) {
+  const dirs=['','_locales',localeDir];
+  for(const folder of dirs) {
+    const path=join(output,folder);
+    await directory(path);
+    for(const entry of await readdir(path)) {
+      const name=folder?folder+'/'+entry:entry;
+      const stat=await lstat(join(path,entry));
+      if(stat.isDirectory()&&dirs.includes(name))continue;
+      if(!stat.isFile()||stat.nlink!==1||!files.has(name))
+        throw Error('拒绝写入含未知文件或链接的构建目录。');
+    }
+  }
+}
 function replaceSection(source,start,end,replacement) {
   const a=source.indexOf(start),b=source.indexOf(end,a+1);
   if(a<0||b<a)throw Error('未找到界面模板位置 '+start);
@@ -36,11 +54,18 @@ export async function buildStore(output,{browser='chrome',clientId='',publicKey=
   files.delete('gdrive.mjs');
   files.delete('audit-html.mjs');
   const m=JSON.parse(files.get('manifest.json'));
-  m.name='书签桥 · Bookmark Bridge';
-  m.version=draft?'0.99.0':'1.0.0';
-  m.version_name=draft?'0.99.0 商店占位草稿，禁止提交审核':release?m.version:clientId?'1.0.0 测试版':'1.0.0 离线预览';
-  m.description=clientId?'通过自己的 Google Drive 在桌面浏览器之间同步书签，保留目录和顺序，支持删除恢复。':'用本机示例体验书签整理、变更预览与回收站。此构建不连接网盘。';
-  m.action.default_title='打开书签桥';
+  m.version=draft?'0.99.1':'1.0.0';
+  m.version_name=draft?m.version+' 商店占位草稿，禁止提交审核':release?m.version:clientId?'1.0.0 测试版':'1.0.0 离线预览';
+  m.default_locale=locale;
+  m.name='__MSG_extensionName__';
+  m.description='__MSG_extensionDescription__';
+  m.action.default_title='__MSG_actionTitle__';
+  const messages={
+    extensionName:{message:extensionName},
+    extensionDescription:{message:clientId?'通过自己的 Google Drive 在桌面浏览器之间同步书签，保留目录和顺序，支持删除恢复。':'用本机示例体验书签整理、变更预览与回收站。此构建不连接网盘。'},
+    actionTitle:{message:'打开书签桥'}
+  };
+  files.set(localeDir+'/messages.json',JSON.stringify(messages,null,2)+'\n');
   m.minimum_chrome_version='116';
   m.permissions=clientId?['alarms','bookmarks','identity']:[];
   m.host_permissions=clientId?['https://www.googleapis.com/*']:[];
@@ -102,10 +127,7 @@ export async function buildStore(output,{browser='chrome',clientId='',publicKey=
 .privacy p, .privacy li { margin: 12px 0 }
 .privacy li { margin-left: 22px }
 `);
-  await directory(output);
-  for(const f of await readdir(output,{withFileTypes:true})) {
-    if(!f.isFile()||!files.has(f.name)||(await lstat(join(output,f.name))).nlink!==1)throw Error('拒绝写入含未知文件或链接的构建目录。');
-  }
+  await prepareOutput(output,files);
   for(const [name,contents] of files)await writeFile(join(output,name),contents);
   return m;
 }
@@ -118,6 +140,7 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
   if(online&&(!cfg.clientId||(!cfg.publicKey&&(browser==='chrome'||mode==='test'))||!cfg.itemId))throw Error('请先配置 OAuth 客户端、扩展公钥和 ID。');
   if(mode==='release'&&(/synthetic|placeholder|example|test/i.test(cfg.clientId)||/\.(example\.(org|com|net)|invalid|test)$/.test(cfg.brokerOrigin)))throw Error('拒绝将测试配置用于发布。');
   const dir=join(root,'store-build',browser+'-'+mode);
+  await directory(join(root,'store-build'));
   const manifest=await buildStore(dir,{...cfg,browser,release:mode==='release',draft:mode==='draft'});
-  console.log(manifest.name,manifest.version_name,dir);
+  console.log(extensionName,manifest.version_name,dir);
 }

@@ -162,6 +162,12 @@ async function check(width, height, colorScheme) {
     page.on('request', req => { if (/^https?:/.test(req.url())) issues.push('离线预览发起网络请求'); });
     await page.goto(new URL('index.html', worker.url()).href);
     assert.equal(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches), colorScheme === 'dark');
+    const manifest = await page.evaluate(() => chrome.runtime.getManifest());
+    assert.equal(manifest.default_locale, 'zh_CN');
+    assert.equal(manifest.name, '书签桥 · Bookmark Bridge');
+    assert.match(manifest.description, /不连接网盘/);
+    assert.equal(manifest.action.default_title, '打开书签桥');
+    assert.equal(await page.evaluate(() => chrome.action.getTitle({})), '打开书签桥');
     await exercise(page, folder, issues);
   } catch (error) {
     issues.push(error.stack);

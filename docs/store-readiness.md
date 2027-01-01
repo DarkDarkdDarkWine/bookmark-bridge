@@ -13,7 +13,7 @@
 
 ## 直连版目前具备什么
 
-- [构建器](../build-store.mjs)按商店生成清单、连接提示和隐私说明。[打包工具](../tools/package-store.py)回读 ZIP 根目录的清单并输出 SHA-256。`draft` 为 0.99.0 无授权占位草稿，禁止送审。`offline`、`test`、`release` 均显示 1.0.0，必须按文件名和实际清单区分。
+- [构建器](../build-store.mjs)按商店生成清单、连接提示和隐私说明。[打包工具](../tools/package-store.py)回读 ZIP 根目录的清单并输出 SHA-256。`draft` 为 0.99.1 无授权占位草稿，禁止送审。`offline`、`test`、`release` 均显示 1.0.0，必须按文件名和实际清单区分。
 - 联网包申请 `bookmarks`、`alarms`、`identity` 及 Drive API 主机权限。Edge 另需授权服务主机权限。扩展仅申请 `drive.appdata`，执行代码随包提供。离线和草稿包没有扩展或主机权限。
 - 两端都需点击 **同意并连接 Google Drive**。首次上传和原生关联分别确认。收藏页可以暂停、恢复、导出和清除本机数据。仅停用原生同步时，扩展内收藏仍可同步。
 - [隔离测试](drive-direct.md#隔离测试)能使用真实浏览器书签 API。`node tools/ci-native-direct.mjs --edge --relay` 让第二端运行 Edge 构建和内存授权服务，Google 授权和 Drive 仍为模拟。真实跨客户端同库、后台续期与撤权需另测。
