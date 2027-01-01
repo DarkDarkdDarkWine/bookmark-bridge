@@ -1,4 +1,14 @@
-# 书签桥 · Mac 0.6.1
+# 书签桥 · 云同步 0.7.0
+
+Edge、Chrome、Safari 使用相同的扩展收藏页。任意一端可以新增书签和文件夹，扩展直接与个人 OneDrive 的应用专用文件夹交换加密记录。无需本机服务，默认不传播删除。
+
+**同步范围为书签桥收藏页。** 不读取或修改浏览器原生书签。旧版的 Edge、Chrome、Safari 迁移工具独立保留。首次连接需自己的微软公共客户端应用 ID、同一把本机密钥和一次账号授权。未连接时可以先试用隔离示例。Safari 开发版安装有时限。
+
+[安装、账号配置、自动同步和恢复](docs/cloud.md)
+
+从源码运行 `node build-cloud.mjs` 构建插件包。Edge 与 Chrome 选用 `cloud-extension/Chromium`，Safari 选用 `cloud-extension/Safari`。运行 `node --test` 检查合成数据与模拟云端流程。
+
+## 旧版 0.6.1 · 原生书签迁移
 
 手机和 Mac 上的 Edge 继续用微软同步。桌面 Edge 发布加密快照，OneDrive 只传递 `.bbx` 文件。**日常同步默认仅新增，保留目标内容，暂缓冲突，不传播删除。** 手机无需安装插件。
 

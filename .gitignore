@@ -48,3 +48,9 @@ private/
 !/safari-extension/manifest.json
 !/safari-extension/app.html
 !/safari-extension/popup.html
+
+# 云同步插件构建目录，发行包按白名单单独生成
+/cloud-extension/
+!/shared/public/index.html
+
+*.bbcloud

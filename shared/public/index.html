@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>书签桥 · 共享收藏</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+<svg width="0" height="0" class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-logo" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#14705d"/><path d="M9 22V7h14v15l-7-4z" fill="#effbee"/><path d="M5 25q11-13 22 0" fill="none" stroke="#95e2bb" stroke-width="2.5" stroke-linecap="round"/></symbol>
+  <symbol id="i-all" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+  <symbol id="i-time" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 8V6a2 2 0 012-2h5l3 3h6a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V8zM3 10h18"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 00-14-4L3 10m0-5v5h5m-4 3a8 8 0 0014 4l3-3m0 5v-5h-5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3m-4 5v2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 21V5a2 2 0 012-2h10a2 2 0 012 2v16l-7-4z"/></symbol>
+</svg>
+<div id="gate">
+  <section class="gate-panel">
+    <div class="brand"><svg aria-hidden="true"><use href="#i-logo"/></svg>书签桥</div>
+    <h1 id="gateTitle">正在打开收藏…</h1>
+    <p id="gateNote">在三个浏览器里访问同一份收藏。浏览器原生书签保持不变。</p>
+    <form id="setupForm" hidden>
+      <label>微软应用 ID<input type="text" id="clientId" autocomplete="off" required placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" spellcheck="false"></label>
+      <label>本机密钥<input type="file" id="key" required accept=".key"></label>
+      <small>选择 32 字节的 Mac.key。各端使用同一把密钥，密钥只保留在本机。</small>
+      <label>首次建库文件（可选）<input type="file" id="seed" accept=".html,.htm,.bbcloud"></label>
+      <small>仅首次创建时选择 Edge 原始 HTML 或加密备份 .bbcloud。已有云端收藏时留空。</small>
+      <button id="connect" class="primary" type="submit">连接 OneDrive</button>
+      <button id="demo" class="secondary" type="button">试用示例</button>
+      <small>示例无需登录，仅在本机使用。</small>
+    </form>
+    <section id="auth" hidden>
+      <p id="seedSummary" hidden></p>
+      <p>在微软登录页输入下方代码。仅在你本次发起的授权中使用，勿与他人分享。</p>
+      <output id="deviceCode"></output>
+      <a id="loginLink" class="primary" target="_blank" rel="noopener noreferrer">打开微软登录页<svg class="icon"><use href="#i-arrow"/></svg></a>
+      <small>正在等待授权，请保留此页面。</small>
+    </section>
+    <p id="gateError" role="alert" hidden></p>
+    <button class="secondary" id="retry" hidden>重新连接</button>
+  </section>
+</div>
+<div id="library" hidden>
+  <button id="scrim" aria-label="收起导航" tabindex="-1"></button>
+  <aside id="sidebar">
+    <div class="brand"><svg aria-hidden="true"><use href="#i-logo"/></svg>书签桥
+      <button class="icon-button" id="closeMenu" aria-label="关闭导航"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <nav aria-label="收藏范围">
+      <button id="all"><svg class="icon"><use href="#i-all"/></svg>全部书签<span id="allCount"></span></button>
+      <button id="recent"><svg class="icon"><use href="#i-time"/></svg>最近添加<span id="recentCount"></span></button>
+    </nav>
+    <div class="section-label">文件夹<button id="newFolder" class="icon-button" title="新建文件夹" aria-label="新建文件夹"><svg class="icon"><use href="#i-plus"/></svg></button></div>
+    <div id="folders" aria-label="文件夹目录"></div>
+    <div class="sidebar-foot">
+      <button id="downloadBackup"><svg class="icon"><use href="#i-book"/></svg>下载加密备份</button>
+      <button id="lock"><svg class="icon"><use href="#i-lock"/></svg><span id="lockLabel">断开本机登录</span></button>
+      <small id="backup"></small>
+    </div>
+  </aside>
+  <main>
+    <header>
+      <button id="openMenu" class="icon-button" aria-label="展开导航" aria-controls="sidebar" aria-expanded="false"><svg class="icon"><use href="#i-menu"/></svg></button>
+      <div class="searchbar"><svg class="icon"><use href="#i-search"/></svg>
+        <input type="search" id="search" placeholder="搜索名称、网址或文件夹" aria-label="搜索书签" spellcheck="false" autocomplete="off">
+        <kbd>⌘ K</kbd>
+      </div>
+      <div class="cloud"><span id="status" role="status"></span>
+        <button id="sync" class="icon-button" title="立即同步" aria-label="立即同步"><svg class="icon"><use href="#i-sync"/></svg></button>
+      </div>
+    </header>
+    <div class="content">
+      <div id="banner" hidden role="status"></div>
+      <div class="heading">
+        <div><p id="parentPath" hidden></p><h1 id="heading">全部书签</h1></div>
+        <button class="primary" id="newBookmark"><svg class="icon"><use href="#i-plus"/></svg>新增书签</button>
+      </div>
+      <div class="options">
+        <span id="count" aria-live="polite"></span>
+        <select id="sort" aria-label="排列方式"><option value="group">按文件夹分组</option><option value="recent">最近添加优先</option><option value="name">按名称排序</option></select>
+      </div>
+      <div id="results"></div>
+      <div class="empty" id="empty" hidden>
+        <svg class="icon"><use href="#i-book"/></svg><h2 id="emptyTitle"></h2><p id="emptyNote"></p>
+        <button id="clearSearch" class="secondary" hidden>清除搜索</button>
+      </div>
+      <footer>Edge、Chrome 与 Safari 共享这份收藏。此处只查看或添加书签桥里的内容，不读取或改动浏览器原生书签。</footer>
+    </div>
+  </main>
+</div>
+<dialog id="dialog" aria-labelledby="dialogTitle">
+  <form id="entryForm">
+    <div class="dialog-head">
+      <h2 id="dialogTitle"></h2>
+      <button type="button" class="icon-button" id="cancel" aria-label="取消"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <div id="fields">
+      <label>名称<input id="title" required autocomplete="off" placeholder="输入名称"></label>
+      <label id="urlField">网址<input id="url" type="url" required inputmode="url" placeholder="https://example.org" autocomplete="off" spellcheck="false"></label>
+      <label>保存位置<select id="parentId"></select></label>
+    </div>
+    <div id="review" hidden><p>请核对以下内容。确认后，其他浏览器同步时也会收到这项收藏。</p><dl id="summary"></dl></div>
+    <p id="formError" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" id="edit" class="secondary" hidden>返回修改</button>
+      <button type="submit" class="primary" id="preview">预览</button>
+      <button type="button" class="primary" id="confirm" hidden>确认添加</button>
+    </div>
+  </form>
+</dialog>
+<div id="toast" hidden role="status"></div>
+</body>
+</html>
