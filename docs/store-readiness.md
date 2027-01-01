@@ -1,5 +1,7 @@
 # Chrome 与 Edge 商店发布评估
 
+> 下一版的[直连测试和审核步骤](drive-direct.md)、[隐私说明](privacy.md)与[离线演示素材](store-media/)单独维护。真实授权与双端续期验证完成前不提交商店。
+
 **评估对象为书签桥 Google Drive 版 v0.11.0。** 建议保留现有手动安装渠道，先为 Chrome Web Store 准备可独立审核的试用版。Microsoft Edge Add-ons 还需处理跨浏览器品牌表述和第三方数据处理的政策问题。当前 GitHub 安装包不宜直接送审。
 
 ## 架构是否合适

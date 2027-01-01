@@ -29,3 +29,5 @@ jobs:
           node node_modules/playwright/cli.js install --no-shell chromium
       - name: Offline extension demo in Chromium
         run: node tools/ci-direct.mjs --smoke
+      - name: Native bookmark sync with synthetic OAuth and Drive
+        run: node tools/ci-native-direct.mjs

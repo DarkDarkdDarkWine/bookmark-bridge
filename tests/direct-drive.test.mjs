@@ -241,3 +241,60 @@ test('预分配 ID 必须来自应用私有空间，分页异常不当作空库'
   await assert.rejects(repeating.create(random()));
   assert.equal(writes(drive),0);
 });
+
+test('首次上传前须先持久化 ID，未发出请求时重新打开仍只使用已分配的 ID',async()=>{
+  const drive=fakeDrive(),{remote}=await open(drive);
+  let reservation;
+  await assert.rejects(remote.create(random(),async ids=>{
+    reservation=ids;
+    throw Error('本机保存中断');
+  }),/保存中断/);
+  assert.equal(writes(drive),0);
+  assert.deepEqual(Object.keys(reservation).sort(),['id','next']);
+  const retry=createAppDrive(drive);
+  assert.equal(await retry.open(reservation),null);
+  const {id}=await retry.create(random());
+  assert.equal(id,reservation.id);
+  assert.equal(drive.files.get(id).meta.appProperties.bbNext,reservation.next);
+  assert.equal(drive.calls.filter(c=>c.id==='generateIds').length,1);
+  await assert.rejects(createAppDrive(drive).open({...reservation,next:'different_id'}),/身份/);
+  await assert.rejects(createAppDrive(drive).open({...reservation,id:'../bad'}));
+  assert.equal(writes(drive),1);
+});
+
+test('创建回执丢失且列表延迟，重启后用原 ID 查证，GET 同样延迟也不能生成第二库',async()=>{
+  const drive=fakeDrive(),{remote}=await open(drive);
+  const raw=random();
+  let saved;
+  drive.afterCreate=()=>{throw Error('丢失回执');};
+  await assert.rejects(remote.create(raw,async ids=>{saved=ids;}),/丢失回执/);
+  drive.afterCreate=null;
+  drive.visible=()=>false;
+  const lagging=createAppDrive({request:(url,options)=>new URL(url).pathname.endsWith('/'+saved.id)?
+    new Response(null,{status:404}):drive.request(url,options)});
+  assert.equal(await lagging.open(saved),null);
+  await assert.rejects(lagging.create(random()),e=>e.code==='changed');
+  assert.equal(drive.files.size,1);
+  const retry=createAppDrive(drive);
+  assert.deepEqual(await retry.open(saved),{id:saved.id,key:raw});
+  assert.deepEqual((await retry.catalogue()).snapshot,zero);
+  assert.equal(drive.calls.filter(c=>c.id==='generateIds').length,1);
+});
+
+test('Drive 未提供 SHA-256 字段仍校验上传摘要和媒体，拒绝两者冲突及内容损坏',async()=>{
+  const drive=fakeDrive(),{remote}=await open(drive);
+  drive.afterCreate=meta=>{delete meta.sha256Checksum;};
+  const vault=await remote.create(random()),key=await importKey(vault.key);
+  const files=await initialFiles(key,sample);
+  const state=await syncDrive({...empty(),files},key,remote,{joining:true});
+  const loaded=(await open(drive)).remote;
+  assert.equal(await digest(await loaded.snapshot(1)),state.head.hash);
+  const file=drive.files.get(state.head.id);
+  file.meta.sha256Checksum='0'.repeat(64);
+  await assert.rejects(loaded.catalogue(),/校验/);
+  delete file.meta.sha256Checksum;
+  file.text='x'+file.text.slice(1);
+  await assert.rejects(loaded.snapshot(1),/校验/);
+  delete file.meta.appProperties.bbHash;
+  await assert.rejects(loaded.catalogue(),/校验/);
+});

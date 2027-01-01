@@ -32,12 +32,24 @@ export function createAccess({identity=globalThis.chrome?.identity,fetcher=globa
         await forget().catch(()=>{});
         throw Error(reconnect);
       }
+      let limited=response.status===429;
+      if(response.status===403) {
+        const result=await response.clone().json().catch(()=>null);
+        limited=result?.error?.errors?.some?.(e=>['userRateLimitExceeded','rateLimitExceeded'].includes(e.reason))===true;
+      }
+      if(limited||response.status>=500) {
+        const after=response.headers.get('retry-after');
+        const wait=after&&/^\d+$/.test(after)?Number(after)*1000:Date.parse(after)-Date.now();
+        const message=limited?'Google Drive 请求受限。':'Google Drive 暂时不可用。';
+        throw Object.assign(Error(message+'请稍后重试。'),{retryAfter:Number.isFinite(wait)?Math.max(0,wait):0});
+      }
       return response;
     }
     async function account() {
-      const result=await request(origin+'/drive/v3/about?fields=user(permissionId,emailAddress)');
+      const fields=interactive?'user(permissionId,emailAddress)':'user(permissionId)';
+      const result=await request(origin+'/drive/v3/about?fields='+fields);
       const user=result.ok&&(await result.json().catch(()=>null))?.user;
-      if(!user?.permissionId||!user?.emailAddress)throw Error('未能核对 Google Drive 账号，请检查授权和 Drive API 配置。');
+      if(!user?.permissionId||(interactive&&!user.emailAddress))throw Error('未能核对 Google Drive 账号，请检查授权和 Drive API 配置。');
       return {id:user.permissionId,email:user.emailAddress};
     }
     return {request,account,forget};

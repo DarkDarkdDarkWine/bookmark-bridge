@@ -11,7 +11,7 @@ const mismatch='Google 账号或应用数据已变化。请使用原账号并检
 const random=()=>crypto.getRandomValues(new Uint8Array(32));
 const fingerprint=(account,vault)=>digest(JSON.stringify([account.id,vault.id,Array.from(vault.key)]));
 async function openVerified(session,s) {
-  const remote=createAppDrive(session);
+  const remote=createAppDrive({...session,knownId:s.pair.id});
   const account=await session.account();
   const vault=await remote.open();
   try {
@@ -52,8 +52,18 @@ export async function setup({demo=false}={}) {
 
   const session=await access.authorize(true);
   const account=await session.account();
+  const accountDigest=await digest(JSON.stringify(['bookmark-bridge/setup/1',account.id]));
+  if(prev?.setupIntent)check(prev.setupIntent.accountDigest===accountDigest,mismatch);
   const remote=createAppDrive(session);
-  const vault=await remote.open();
+  const vault=await remote.open(prev?.setupIntent);
+  // POST 前只保存账号摘要和两枚预分配 ID。未收到回执时，重启后仍可核对同一份文件。
+  async function remember({id,next}) {
+    const tag=crypto.randomUUID(),setupIntent={accountDigest,id,next};
+    await writeStore({tag,setupIntent});
+    const saved=await readStore();
+    check(saved?.tag===tag&&saved.setupIntent?.accountDigest===accountDigest&&
+      saved.setupIntent.id===id&&saved.setupIntent.next===next,change);
+  }
   const raw=vault?.key??random();
   try {
     const key=await importKey(raw);
@@ -82,9 +92,10 @@ export async function setup({demo=false}={}) {
       consumed=true;
       try {
         await unchanged();
+        check((await session.account()).id===account.id,mismatch);
         if(creating)check(JSON.stringify(forest)===JSON.stringify(await initialNative(globalThis.chrome.bookmarks)),
           '预览后原生书签已变化，请重新核对。');
-        const live=vault??await remote.create(raw);
+        const live=vault??await remote.create(raw,remember);
         try {
           const urlDigest=await fingerprint(account,live);
           const current=await remote.catalogue();

@@ -82,15 +82,24 @@ export function createRuntime(driveFor) {
       }
     }
     const needed=pendingCount(s.data)||s.data.error||Date.now()-s.data.lastSuccess>=45000;
-    if(!background||needed) {
+    // 多个收藏页、后台事件共用限流退避。继续采集本机变更，不在此处重放 HTTP 写请求。
+    if((!background||needed)&&!(s.data.retryAt>Date.now())) {
       try {
         const data=await syncDrive(s.data,s.key,await driveFor(s),{
           sandbox:s.sandbox===true,persist:()=>writeStore(s)
         });
         await keepBaselines(s,data);
         if(JSON.stringify(Object.keys(data.files).sort())!==JSON.stringify(Object.keys(s.data.files).sort()))s.tag=crypto.randomUUID();
+        delete data.retryAt;
+        delete data.retryCount;
         s.data=data;
       } catch (e) {
+        if(Number.isFinite(e.retryAfter)) {
+          const tries=Math.min(7,(s.data.retryCount||0)+1);
+          s.data.retryCount=tries;
+          const delay=Math.min(86400000,Math.max(e.retryAfter,30000*2**tries));
+          s.data.retryAt=Date.now()+delay+Math.floor(Math.random()*1000);
+        }
         s.data.error=e instanceof TypeError?'连接未完成，已保留本机副本。':e.message||'同步暂不可用。';
       }
       await writeStore(s);

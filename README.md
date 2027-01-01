@@ -1,5 +1,7 @@
 # 书签桥 · Bookmark Bridge
 
+> **开发分支** · [Google Drive 直连预览与验证方法](docs/drive-direct.md) · [隐私与数据删除](docs/privacy.md) · [商店截图](docs/store-media/)。直连预览与下方稳定版的收藏库相互独立，请用隔离配置测试。
+
 **在不同电脑、不同浏览器里，用同一套原生书签。**
 
 书签桥面向 Windows 和 macOS 上的 Chromium 桌面浏览器。每个接入的浏览器都可以新增、编辑、移动和删除书签。扩展在本机加密变更，通过你自己的 Google Drive 双向同步。无需指定主浏览器，也无需常驻本机服务。

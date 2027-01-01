@@ -93,3 +93,17 @@ test('拒绝缺少应用数据权限的授权，不回显登录失败详情',asy
   identity.getAuthToken=async()=>{throw Error('sensitive');};
   await assert.rejects(createAccess({identity}).authorize(true),e=>!e.message.includes('sensitive'));
 });
+
+test('后台只查询账号标识，限流遵守 Retry-After 且不立即重放请求',async()=>{
+  let calls=0;
+  const session=await createAccess({
+    identity:{getAuthToken:async()=>({token:'test'})},
+    fetcher:async url=>{
+      calls++;
+      assert.equal(new URL(url).searchParams.get('fields'),'user(permissionId)');
+      return Response.json({error:{errors:[{reason:'userRateLimitExceeded'}]}},{status:403,headers:{'Retry-After':'100'}});
+    }
+  }).authorize();
+  await assert.rejects(session.account(),e=>e.retryAfter===100000&&e.message.includes('请求受限'));
+  assert.equal(calls,1);
+});

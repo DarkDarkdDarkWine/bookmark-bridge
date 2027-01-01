@@ -73,6 +73,7 @@ async function fixture(t) {
     assert.equal(options.headers.get('authorization'),'Bearer synthetic-access');
     assert.equal(options.credentials,'omit');
     assert.equal(options.redirect,'error');
+    if(sim.limited)return sim.limited();
     if(sim.offline)throw TypeError('offline');
     if(sim.expired)return new Response(null,{status:401});
     if(url.pathname==='/drive/v3/about') {
@@ -349,4 +350,93 @@ test('直连 Drive 已写入但回执中断，原生投影也已写入但中断�
   assert.deepEqual(healthy(await a.client.sync()).tree,received.tree);
   assert.deepEqual(a.local.tree(),b.local.tree());
   assert.equal(sim.writes(),3);
+});
+
+test('直连建库确认前账号变化停止，提交前留存单份意图，跨账号及取消重试不能改写',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  const switched=await a.client.setup();
+  sim.account='other';
+  await assert.rejects(switched.complete(),/账号/);
+  assert.equal(sim.writes(),0);
+  sim.account='first';
+  let attempted;
+  sim.drive.beforeCreate=meta=>{
+    attempted=meta.id;
+    throw Error('request interrupted');
+  };
+  await assert.rejects(a.connect());
+  assert.equal(sim.drive.files.size,0);
+  const saved=sim.devices.get('a');
+  assert.deepEqual(Object.keys(saved).sort(),['setupIntent','tag']);
+  assert.deepEqual(Object.keys(saved.setupIntent).sort(),['accountDigest','id','next']);
+  assert.equal(saved.setupIntent.id,attempted);
+  assert.match(saved.setupIntent.accountDigest,/^[a-f0-9]{64}$/);
+  assert.doesNotMatch(JSON.stringify(saved),/first|synthetic-access|example\.org/);
+  const calls=sim.drive.calls.length;
+  sim.account='other';
+  await assert.rejects(a.client.setup(),/账号/);
+  assert.equal(sim.drive.calls.length,calls);
+  sim.account='first';
+  const retry=await a.client.setup();
+  retry.cancel();
+  assert.deepEqual(sim.devices.get('a'),saved);
+  sim.drive.beforeCreate=null;
+  const success=await a.connect();
+  assert.equal(success.snapshotRevision,1);
+  assert.equal(sim.devices.get('a').pair.id,attempted);
+  assert.equal(sim.devices.get('a').setupIntent,undefined);
+  assert.equal(sim.drive.files.size,2);
+});
+
+for(const revision of [0,1])test('直连首次上传第 '+revision+' 版回执丢失，列表仍为空时按原 ID 恢复',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  sim.drive.afterCreate=meta=>{
+    if(Number(meta.appProperties.bbRevision)===revision)throw Error('lost reply');
+  };
+  await assert.rejects(a.connect());
+  const pending=sim.devices.get('a').setupIntent;
+  assert.ok(sim.drive.files.has(pending.id));
+  assert.equal(sim.drive.files.size,revision+1);
+  sim.drive.afterCreate=null;
+  sim.drive.visible=()=>false;
+  const retry=await a.client.setup();
+  assert.equal(retry.creating,revision===0);
+  const result=await retry.complete();
+  assert.deepEqual(plain(result.tree),[first]);
+  assert.equal(result.snapshotRevision,1);
+  assert.equal(sim.writes(),2);
+  assert.equal(sim.devices.get('a').pair.id,pending.id);
+  assert.equal(sim.devices.get('a').setupIntent,undefined);
+  assert.equal((await a.client.sync()).cloud,'saved');
+  sim.drive.visible=()=>true;
+  assert.equal((await a.client.sync()).cloud,'saved');
+  assert.equal(sim.writes(),2);
+});
+
+test('限流期间后台和页面共用退避，编辑仍在本机排队，到期后只补发一次',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  await a.connect();
+  const before=sim.writes();
+  let requests=0;
+  sim.limited=async()=>{
+    requests++;
+    return new Response(null,{status:429,headers:{'Retry-After':'90'}});
+  };
+  const now=Date.now();
+  assert.match((await a.client.sync()).message,/请求受限/);
+  assert.ok(sim.devices.get('a').data.retryAt>=now+90000);
+  await a.change({parentId:'root',title:'等待补发'});
+  await a.client.sync({background:true});
+  assert.equal(requests,1);
+  assert.equal(sim.writes(),before);
+  assert.equal((await a.client.getState()).tree.length,2);
+  delete sim.limited;
+  sim.devices.get('a').data.retryAt=now-1;
+  assert.equal((await a.client.sync({background:true})).cloud,'saved');
+  await a.client.sync();
+  assert.equal(sim.writes(),before+1);
+  assert.equal(sim.devices.get('a').data.retryAt,undefined);
 });

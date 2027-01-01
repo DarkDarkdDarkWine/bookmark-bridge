@@ -27,16 +27,19 @@ function json(text) {
 function parse(file) {
   const p=file?.appProperties;
   const revision=Number(p?.bbRevision),size=Number(file?.size);
+  // Drive 的 sha256Checksum 只在可用时返回。另存上传前的摘要，媒体回读仍逐字节核对。
+  const hash=file?.sha256Checksum??p?.bbHash;
   check(idOK(file?.id)&&file.ownedByMe===true&&file.trashed===false&&
     Array.isArray(file.spaces)&&file.spaces.length===1&&file.spaces[0]===space&&file.mimeType===mime&&
-    Number.isSafeInteger(size)&&size>0&&size<maxBytes&&hashOK(file.sha256Checksum)&&
+    Number.isSafeInteger(size)&&size>0&&size<maxBytes&&hashOK(hash)&&
+    (p?.bbHash===undefined||p.bbHash===hash)&&
     Number.isSafeInteger(revision)&&revision>=0&&String(revision)===p?.bbRevision&&file.name===nameOf(revision)&&
     idOK(p.bbVault)&&idOK(p.bbNext)&&p.bbNext!==file.id&&p.bbNext!==p.bbVault,invalid);
   if(revision) {
     check(file.id!==p.bbVault&&idOK(p.bbPrevious)&&p.bbPrevious!==file.id&&p.bbPrevious!==p.bbNext&&
       (revision===1)===(p.bbPrevious===p.bbVault)&&hashOK(p.bbPreviousHash),invalid);
   } else check(p.bbVault===file.id&&size<=1024,invalid);
-  return {id:file.id,revision,size,hash:file.sha256Checksum,vault:p.bbVault,next:p.bbNext,
+  return {id:file.id,revision,size,hash,vault:p.bbVault,next:p.bbNext,
     previous:p.bbPrevious,previousHash:p.bbPreviousHash};
 }
 const sameFile=(a,b)=>equal(a,b)&&a.size===b.size&&a.next===b.next&&a.vault===b.vault&&
@@ -62,8 +65,8 @@ async function read(response,limit) {
   }
 }
 
-export function createAppDrive({request,sandbox=false}) {
-  let vault,key,latest,entries,previewed=false;
+export function createAppDrive({request,sandbox=false,knownId}) {
+  let vault,key,latest,entries,reservation,previewed=false;
   async function call(url,params={},init={},optional=false) {
     const response=await request(url+'?'+new URLSearchParams(params),{cache:'no-store',redirect:'error',...init});
     if(optional&&response.status===404)return null;
@@ -92,7 +95,8 @@ export function createAppDrive({request,sandbox=false}) {
   }
   async function insert(id,next,text,base) {
     const revision=base?base.revision+1:0;
-    const appProperties={bbVault:base?.vault??id,bbRevision:String(revision),bbNext:next};
+    const hash=await digest(text);
+    const appProperties={bbVault:base?.vault??id,bbRevision:String(revision),bbNext:next,bbHash:hash};
     if(base)Object.assign(appProperties,{bbPrevious:base.id,bbPreviousHash:base.hash});
     const info={id,name:nameOf(revision),mimeType:mime,parents:[space],appProperties};
     const boundary='bb-'+crypto.randomUUID();
@@ -102,8 +106,7 @@ export function createAppDrive({request,sandbox=false}) {
       method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body
     });
     const file=parse(json(await read(response,8192)));
-    check(file.id===id&&file.next===next&&file.revision===revision&&file.size===bytes(text)&&
-      file.hash===await digest(text),invalid);
+    check(file.id===id&&file.next===next&&file.revision===revision&&file.size===bytes(text)&&file.hash===hash,invalid);
     if(base)linked(base,file);
     check(await media(file)===text,invalid);
     return file;
@@ -127,6 +130,16 @@ export function createAppDrive({request,sandbox=false}) {
       check(typeof token==='string'&&token.length&&token.length<=4096&&!pages.has(token)&&pages.size<100,invalid);
       pages.add(token);
       params.pageToken=token;
+    }
+    // 建库请求可能成功但未收到回应。列表尚未显示时，按原 ID 查证，绝不分配第二个库。
+    const expectedId=knownId??reservation?.id;
+    if(expectedId!==undefined) {
+      const root=map.get(0)??await metadata(expectedId,true);
+      check(!knownId||root,identity);
+      if(root) {
+        check(!root.revision&&root.id===expectedId&&(!reservation||root.next===reservation.next),identity);
+        map.set(0,root);
+      }
     }
     const root=map.get(0);
     for(const f of map.values()) {
@@ -157,22 +170,32 @@ export function createAppDrive({request,sandbox=false}) {
     if(!latest||observed.revision>latest.revision)latest=observed;
     return {id:root.id,key:raw};
   }
-  async function open() {
+  async function open(pending) {
     previewed=false;
+    if(pending!==undefined) {
+      check(!vault&&idOK(pending?.id)&&idOK(pending.next)&&pending.id!==pending.next,invalid);
+      check(!reservation||reservation.id===pending.id&&reservation.next===pending.next,identity);
+      reservation={id:pending.id,next:pending.next};
+    }
     const map=await list();
     if(vault)checkRoot(map);
     if(map.size)return bind(map);
     previewed=true;
     return null;
   }
-  async function create(raw) {
+  async function create(raw,persist=async()=>{}) {
     check(previewed&&!vault,'请先确认 Google Drive 中没有现有书签库。');
     previewed=false;
     check(raw instanceof Uint8Array&&raw.length===32,invalid);
     const secret=encode(raw);
-    const [id,next]=await generate(2);
+    if(!reservation) {
+      const [id,next]=await generate(2);
+      reservation={id,next};
+    }
+    const {id,next}=reservation;
     // 首次建库没有共享 ID，跨端同时初始化需停下核对，不能按重名替换或删除。
     check(!(await list()).size,conflict);
+    await persist({id,next});
     const text=JSON.stringify({format:'bookmark-bridge/key/1',id,next,sandbox,key:secret});
     const file=await insert(id,next,text);
     const map=await list();
