@@ -4,6 +4,34 @@ import {project} from './packet.mjs';
 const escape = text => text.replaceAll('&','&amp;').replaceAll('<','&lt;')
   .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 
+// Safari 原生导入可能把同一目录内同名、不同网址的书签合并。位置包含文件夹，从 1 起算。
+export function safariTitleWarnings(nodes) {
+  const warnings = [];
+  function visit(list, path) {
+    const byTitle = new Map();
+    const folderCounts = new Map();
+    for (const {title, children} of list) {
+      if (children) folderCounts.set(title, (folderCounts.get(title) ?? 0) + 1);
+    }
+    list.forEach(({title, children, url}, index) => {
+      if (children) {
+        const label = folderCounts.get(title) > 1 ? title + '（第 ' + (index+1) + ' 项）' : title;
+        return visit(children, [...path, label]);
+      }
+      if (!byTitle.has(title)) byTitle.set(title, {urls:new Set(), positions:[]});
+      const group = byTitle.get(title);
+      group.urls.add(url);
+      group.positions.push(index + 1);
+    });
+    for (const [title, {urls, positions}] of byTitle) {
+      if (urls.size > 1)
+        warnings.push([...path, title].join(' › ') + '（第 ' + positions.join('、') + ' 项）');
+    }
+  }
+  visit(nodes, []);
+  return warnings;
+}
+
 export function safariFile(tree) {
   const roots = project(tree);
   if (roots.length !== 1 || roots[0].title !== '书签栏' || !roots[0].children?.length)

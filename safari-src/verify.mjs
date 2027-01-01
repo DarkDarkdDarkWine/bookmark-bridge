@@ -1,7 +1,7 @@
 import {unseal, hash, checkScope} from '../mac/packet.mjs';
 import {applyScope} from '../mac/scope.mjs';
 import {parseBookmarkHtml} from '../extension/audit-html.mjs';
-import {safariFile} from '../mac/safari-file.mjs';
+import {safariFile, safariTitleWarnings} from '../mac/safari-file.mjs';
 
 const encode = JSON.stringify;
 const utf8 = bytes => new TextDecoder('utf-8', {fatal:true}).decode(bytes);
@@ -36,7 +36,7 @@ export async function verifyFiles({key,scope,packet,original}) {
   }
   count(data.tree[0].children);
   if (!books || books !== urls.size) throw new Error('没有书签或来源含同址书签。请先核对。');
-  return {books,folders,tree:data.tree,revision:data.revision};
+  return {books,folders,tree:data.tree,revision:data.revision,warnings:safariTitleWarnings(data.tree[0].children)};
 }
 
 export function importText(tree) {

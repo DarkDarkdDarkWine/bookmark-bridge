@@ -6,9 +6,10 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {workspace} from '../mac/sync.mjs';
 import {safariMirror} from '../mac/safari-mirror.mjs';
-import {safariFile} from '../mac/safari-file.mjs';
+import {safariFile,safariTitleWarnings} from '../mac/safari-file.mjs';
 import {parseSafariHtml} from '../mac/safari.mjs';
 import {nativeFile} from '../mac/native.mjs';
+import {verifyFiles,importText} from '../safari-extension/verify.mjs';
 
 const folder=(title,...children)=>({title,children});
 const item=(title,route)=>({title,url:'https://example.test/'+route});
@@ -46,6 +47,27 @@ async function fixture(t,prior=original,zipped=false) {
   return {api,local,edge,before,after,packet,plugin,dir};
 }
 
+test('同目录同名异址标出每个原始位置，跨目录、同址或同名文件夹不误报',()=>{
+  const more=item('同名','more');
+  const nodes=[folder('甲',b,folder('同名'),c,more),folder('乙',b),b];
+  const saved=structuredClone(nodes);
+  assert.deepEqual(safariTitleWarnings(nodes),['甲 › 同名（第 1、3、4 项）']);
+  assert.deepEqual(safariTitleWarnings([b,b]),[]);
+  assert.deepEqual(safariTitleWarnings([b,c]),['同名（第 1、2 项）']);
+  assert.deepEqual(safariTitleWarnings([folder('甲',b,c),a,folder('甲',b,c)]),
+    ['甲（第 1 项） › 同名（第 1、2 项）','甲（第 3 项） › 同名（第 1、2 项）']);
+  assert.deepEqual(nodes,saved);
+});
+
+test('打包后的 Safari 扩展从四个合成文件识别同名异址，生成文件时完整保留两项',async t=>{
+  const {dir,edge,packet}=await fixture(t);
+  const blob=async file=>new Blob([await readFile(file)]);
+  const data=await verifyFiles({key:await blob(join(dir,'Mac.key')),scope:await blob(join(dir,'Edge-scope.json')),
+    packet:await blob(packet),original:await blob(edge)});
+  assert.deepEqual(data.warnings,['项目 › 同名（第 3、4 项）']);
+  assert.deepEqual(parseSafariHtml(importText(data.tree)),desired);
+});
+
 test('Safari 一次性整库文件只含书签栏子节点，保持顺序、同名异址、空目录和实体',()=>{
   assert.deepEqual(parseSafariHtml(html(desired)),desired);
   assert(!html(desired).includes('<script>'));
@@ -64,6 +86,8 @@ test('Safari ZIP → 备份并预览 → 扩展整库文件 → 完整暂存核�
   assert.deepEqual(await readFile(plan.backup),await readFile(before));
   assert.equal((await stat(plan.backup)).mode&0o777,0o600);
   const preview=await readFile(plan.preview,'utf8');
+  assert.equal(plan.titleWarnings,1);
+  assert(preview.includes('同名异址') && preview.includes('项目 › 同名（第 3、4 项）'));
   assert(!/<script|href=/.test(preview));assert(preview.includes("default-src 'none'"));
   assert(!(await readdir(plan.dir)).includes('Safari-import.html'));
   const issued=await api.issue(plan.dir,plugin);
@@ -86,6 +110,33 @@ test('Safari ZIP → 备份并预览 → 扩展整库文件 → 完整暂存核�
   const second=await api.prepare(packet,after);
   assert(second.identical);
   assert.deepEqual(await api.issue(second.dir),{identical:true,planned:0});
+});
+
+test('Safari 根末尾直接追加完整的 Edge 目录只通过暂存核验，原始内容及顺序须精确匹配',async t=>{
+  const {api,before,after,packet}=await fixture(t);
+  const plan=await api.prepare(packet,before);
+  await api.issue(plan.dir);
+  await writeFile(after,safari([...original,...desired]));
+  const staged=await api.staged(plan.dir,after);
+  assert(staged.ok && staged.staged && staged.locked);
+  const final=await api.verify(plan.dir,after);
+  assert(!final.ok && final.locked);
+  await assert.rejects(api.issue(plan.dir),/尚未核验/);
+  for (const tree of [
+    [...original,folder('项目',a,folder('空目录'),c),desired[1]],
+    [...original,folder('项目',a,folder('空目录'),c,b),desired[1]],
+    [...original,desired[0]], [...original,...desired.toReversed()], [...original,...desired,b],
+    [...original,...desired,...desired], [...original.toReversed(),...desired],
+    [...original.slice(1),...desired], [...desired,...original],
+    [original[0],...desired,...original.slice(1)],
+    [folder('个人收藏',a,b),...original.slice(1),...desired],
+    [...original,folder('项目',a,b,c),desired[1]], target
+  ]) {
+    await writeFile(after,safari(tree));
+    const rejected=await api.staged(plan.dir,after);
+    assert(!rejected.ok && rejected.locked);
+  }
+  assert((await api.verify(plan.dir,after)).ok);
 });
 
 test('暂存核验拒绝旧书签变动、额外导入和重名目录，最终核验拒绝顺序、标题、位置和空目录变化',async t=>{

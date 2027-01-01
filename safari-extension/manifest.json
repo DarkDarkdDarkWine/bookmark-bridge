@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "书签桥 · Safari",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "在本机核对 Edge 加密包与原始导出，生成 Safari 原生导入文件。不会直接读写 Safari 书签。",
   "action": {
     "default_title": "打开书签桥",

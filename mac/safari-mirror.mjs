@@ -11,7 +11,7 @@ import {entries,totals} from './native.mjs';
 import {hash,unseal,checkHead,checkScope} from './packet.mjs';
 import {remember} from './plan.mjs';
 import {readSafari,parseSafariHtml} from './safari.mjs';
-import {safariFile} from './safari-file.mjs';
+import {safariFile,safariTitleWarnings} from './safari-file.mjs';
 import {applyScope} from './scope.mjs';
 
 const save = (name,data) => writeFile(name,data,{flag:'wx',mode:0o600,flush:true});
@@ -59,25 +59,26 @@ function exact(before,current,desired) {
   return same(current,expected);
 }
 
-// 处于中间阶段只能多一个完整的新目录，原有节点和顺序须全部不变。
+// Safari 可能直接在根末尾追加全部节点，也可能多一层导入目录。原有节点和顺序须全部不变。
 function intactStage(before,current,desired) {
+  if (exact(before,current,desired)) return false;
+  if (same(current,[...before,...desired])) return true;
   if (current.length!==before.length+1) return false;
   return current.some((node,i)=>node.children && node.title.trim() &&
     !before.some(n=>n.title===node.title) && same(node.children,desired) &&
     same([...current.slice(0,i),...current.slice(i+1)],before));
 }
 
-function describe(before,desired) {
+function describe(before,desired,warnings) {
   const urls=tree=>new Set(entries(tree).filter(n=>!n.folder).map(n=>n.url));
   const old=urls(before),next=urls(desired);
-  return {before:totals(before),after:totals(desired),identical:exact(before,before,desired),
+  return {before:totals(before),after:totals(desired),identical:exact(before,before,desired),titleWarnings:warnings.length,
     onlySafari:[...old].filter(u=>!next.has(u)).length,onlyEdge:[...next].filter(u=>!old.has(u)).length};
 }
-function report(before,desired) {
+function report(before,desired,data,warnings) {
   const escape=text=>text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   const list=nodes=>'<ol>'+nodes.map(n=>'<li><bdi>'+escape(n.title)+'</bdi>'+
     (n.children?list(n.children):'<small>'+escape(n.url)+'</small>')+'</li>').join('')+'</ol>';
-  const data=describe(before,desired);
   const urls=new Set(entries(desired).map(n=>n.url));
   const lost=entries(before).filter(n=>!n.folder&&!urls.has(n.url));
   return `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
@@ -86,6 +87,7 @@ function report(before,desired) {
 <title>Safari 整库替换预览</title><style>body{max-width:860px;margin:5vh auto;padding:0 5%;font:16px/1.6 system-ui;color:#183c31;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:600}small{display:block;color:#45665f}li{margin:.6em 0}details{padding:1em 0;border-top:1px solid #cddbd7}</style>
 <h1>Safari 整库替换预览</h1><p>原有 ${data.before.books} 条，目标 ${data.after.books} 条。Safari 独有 ${data.onlySafari} 个网址，Edge 独有 ${data.onlyEdge} 个网址。</p>
 <p>${data.identical?'书签已经一致，请勿再次导入。':'Safari 原生导入会追加。先核对导入结果和原始备份，再整理个人收藏。删除可能同步至其他设备。'}</p>
+${warnings.length && !data.identical ? '<details open><summary>同名异址书签需要逐项核对</summary><p>Safari 可能合并或重排以下书签。请保留旧内容，按原位置逐一核对网址。若有缺项，先修复再重新导出核验，切勿重复导入。</p><ul>'+warnings.map(w=>'<li><bdi>'+escape(w)+'</bdi></li>').join('')+'</ul></details>':''}
 <p>本页仅作核对。请保留本批次内的 before 原始备份。恢复时请在隔离环境使用 Safari 原生导入，切勿向原库重复导入。</p>
 <details open><summary>替换后不再保留的 Safari 书签</summary>${list(lost.map(n=>({...n,title:[...n.path,n.title].join(' › ')})))}</details>
 <details><summary>Edge 目标内容和顺序</summary>${list(desired)}</details>
@@ -146,12 +148,14 @@ export function safariMirror(root=join(homedir(),'Library','Application Support'
       const preview=join(dir,'预览.html');
       await save(join(dir,'Edge.bbx'),src.raw);
       check((await bytes(join(dir,'Edge.bbx'))).equals(src.raw));
-      await save(preview,report(old.tree,src.desired));
+      const warnings=safariTitleWarnings(src.desired);
+      const summary=describe(old.tree,src.desired,warnings);
+      await save(preview,report(old.tree,src.desired,summary,warnings));
       const data={created:Date.now(),packet:resolve(packetFile),target:resolve(exportFile),
         edge:edgeFile?resolve(edgeFile):null,before:await hash(old.raw),zip:old.zip,
         baseline:await fingerprint(state),head:src.head,preview:await hash(await bytes(preview))};
       await save(join(dir,'mirror.json'),JSON.stringify(data));
-      return {dir,preview,backup,...describe(old.tree,src.desired)};
+      return {dir,preview,backup,...summary};
     });
   }
   async function batch(path) {

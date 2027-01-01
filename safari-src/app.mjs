@@ -14,6 +14,8 @@ el('capabilities').textContent = (visible.length ? '当前扩展可用的书签�
 function clear() {
   checked = null;
   el('preview').hidden = true;
+  el('warning').hidden = true;
+  el('positions').replaceChildren();
   el('items').replaceChildren();
   el('save').disabled = true;
 }
@@ -32,6 +34,12 @@ el('verify').onclick = async () => {
     const result = await verifyFiles(files);
     el('count').textContent = result.books+' 条收藏 · '+result.folders+' 个文件夹';
     el('stamp').textContent = 'Edge 快照时间　'+new Date(result.revision).toLocaleString('zh-CN');
+    for (const warning of result.warnings) {
+      const item = document.createElement('li');
+      item.textContent = warning;
+      el('positions').append(item);
+    }
+    el('warning').hidden = !result.warnings.length;
     for (const n of result.tree[0].children) {
       const item = document.createElement('li');
       item.textContent = (n.children ? '文件夹　' : '书签　') + n.title;

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "书签桥 · Mac",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Edge 加密发布。Chrome 默认仅新增，可单次选择经备份、预览和确认的整库替换。",
   "permissions": [
     "bookmarks",
