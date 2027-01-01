@@ -1,0 +1,57 @@
+<section class="hero wrap" aria-labelledby="headline">
+  <div class="intro">
+    <p class="kicker">桌面浏览器书签同步</p>
+    <h1 id="headline">换台电脑，<br><em>书签还在原处。</em></h1>
+    <p class="summary">在 Chrome 和 <span>Microsoft Edge</span> 里照常收藏。书签桥通过你的 <span>Google Drive</span> 双向同步书签、文件夹和顺序。</p>
+    <div class="actions">
+      <a class="button" href="{{project}}">查看 GitHub 项目 <span aria-hidden="true">↗</span></a>
+      <span class="status">商店版正在准备</span>
+    </div>
+  </div>
+  <div class="art"><img width="360" height="500" alt="" src="/bridge.svg"></div>
+</section>
+
+<section class="tour" id="tour" aria-labelledby="tour-title">
+  <div class="wrap">
+    <p class="kicker">直连版 · 本机示例</p>
+    <h2 id="tour-title">照常点星标，<span>随时整理收藏。</span></h2>
+    <fieldset class="gallery">
+      <legend class="sr-only">选择要查看的功能截图</legend>
+      <input class="sr-only" type="radio" name="view" value="library" id="library" checked>
+      <label for="library"><strong>按原来的目录查找</strong><span>名称、网址和层级一起保留。同一网页放在不同文件夹里，两条书签都能留下。</span></label>
+      <a class="shot" href="/library.png" aria-label="查看书签列表原图"><img width="1280" height="800" src="/library.png" alt="书签桥按文件夹展示七条本机示例书签"></a>
+
+      <input class="sr-only" type="radio" name="view" value="preview" id="preview">
+      <label for="preview"><strong>修改前先核对</strong><span>在书签桥里改名或移动时，可以对照原来的名称和位置。确认后，再同步到已连接的设备。</span></label>
+      <a class="shot" href="/preview.png" aria-label="查看修改预览原图"><img width="1280" height="800" src="/preview.png" alt="修改预览同时列出原位置、新位置和受影响的项目"></a>
+
+      <input class="sr-only" type="radio" name="view" value="restore" id="restore">
+      <label for="restore"><strong>找回误删的书签</strong><span>普通删除也会同步。在回收站选中误删的条目，核对恢复位置后让它回到收藏夹。</span></label>
+      <a class="shot" href="/restore.png" aria-label="查看回收站原图"><img width="1280" height="800" src="/restore.png" alt="回收站列出示例书签、原位置和恢复操作"></a>
+    </fieldset>
+  </div>
+</section>
+
+<section class="notes wrap" aria-labelledby="notes-title">
+  <div><p class="kicker">使用指南</p><h2 id="notes-title">连接之前</h2></div>
+  <div class="answers">
+    <details open>
+      <summary>两台电脑上都有收藏，第一次怎么同步？</summary>
+      <p>先分别导出备份。从保存好书签的一端开始，确认建库后，再用同一个 Google 账号连接另一端。启用原生同步前，书签桥会预览两边的内容。如果本机为空，可以确认下载。如果两边都有内容但不一致，关联会暂停，留给你核对。</p>
+    </details>
+    <details>
+      <summary>哪些人能接触我的书签？</summary>
+      <p>直连版把加密快照和恢复密钥保存在同一个 Drive 应用专属目录，能访问该目录的一方可以解密。Chrome 使用浏览器身份服务。Edge 授权和续期经过 DarkWine 在 Cloudflare Workers 上运行的服务。运营者和托管平台在处理有效令牌时有能力访问这个目录。</p>
+      <p><a href="/privacy">阅读隐私政策和数据删除方法</a></p>
+    </details>
+    <details>
+      <summary>手机上的收藏也能同步吗？</summary>
+      <p>书签桥连接桌面浏览器。手机和电脑之间可以使用浏览器自带的账号同步。建议每个自带同步账号只在一台电脑上启用书签桥，减少多端重复写入。</p>
+    </details>
+    <details>
+      <summary>在哪里安装和反馈问题？</summary>
+      <p>直连商店版还在准备。<a href="{{project}}/releases/tag/v0.11.0">已发布的 v0.11.0</a> 需要自行配置 Google Apps Script，使用独立的书签库。请勿让两个版本同时写入同一份收藏。</p>
+      <p>如需帮助，请到 <a href="{{support}}">GitHub Issues</a> 描述问题。反馈是公开的，请不要附上账号、真实书签、授权信息或备份文件。</p>
+    </details>
+  </div>
+</section>

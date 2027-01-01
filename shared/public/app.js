@@ -533,7 +533,7 @@ function status() {
   if (state.sandbox) lines.push(node('p', '联机测试中。仅同步独立的测试库，请勿添加个人收藏。'));
   if (state.issues?.length) {
     const info = node('details');
-    info.append(node('summary', '有 ' + state.issues.length + ' 项冲突提示，查看详情'));
+    info.append(node('summary', '有 ' + state.issues.length + ' 项同名或同网址提醒，查看详情'));
     for (const issue of state.issues) info.append(node('p', issue));
     lines.push(info);
   }

@@ -4,6 +4,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 
 const plain = nodes => nodes.map(({title, url, children}) =>
   children ? {title, children:plain(children)} : {title, url});
+const writeCount = drive => drive.calls.filter(c => c.method !== 'GET').length;
 
 const bar = page => page.evaluate(async () => {
   const [root] = await chrome.bookmarks.getTree();
@@ -46,6 +47,51 @@ async function restore(page, item, folder, index) {
   await page.locator('#confirm').click();
   await page.locator('#dialog').waitFor({state:'hidden'});
   await page.locator('#all').click();
+}
+
+async function reviewRefill(source, target, drive, refill, removed) {
+  const cloud = structuredClone(drive.files);
+  const before = await bar(target);
+  const sourceBar = await bar(source);
+  const initial = writeCount(drive);
+  async function checkHeld() {
+    assert.equal(writeCount(drive), initial, '确认当前批次前不得上传或清理快照');
+    assert.deepEqual(drive.files, cloud);
+    assert.deepEqual(await bar(target), before, '核对期间不得改动接收端');
+  }
+  async function review() {
+    await source.locator('#status[data-mode="attention"]').waitFor();
+    await source.locator('#nativeSettings').click();
+    await source.locator('#nativeBackup').waitFor();
+    await source.locator('#nativeReview').click();
+    await source.locator('#nativeConfirm:enabled').waitFor();
+    const summary = await source.locator('#nativeSummary').innerText();
+    assert.match(summary, /新增 10 项，移除 1 项/);
+    const [removals, additions] = summary.split('将上传到 Google Drive');
+    assert.match(removals, /将移入插件回收站/);
+    assert.ok(removals.includes(removed.title) && removals.includes(removed.url));
+    assert.ok(additions?.includes(refill.title + '（文件夹）'));
+    for (const child of refill.children) assert.ok(additions.includes(child.title) && additions.includes(child.url));
+    await checkHeld();
+  }
+  // 只操作当前临时资料内的合成项。等待真实原生事件触发拦截，核对时再次改名使旧确认失效。
+  await insertTree(source, sourceBar.id, refill);
+  await source.evaluate(id => chrome.bookmarks.remove(id), removed.id);
+  await review();
+  const last = (await bar(source)).children.at(-1).children.at(-1);
+  refill.children.at(-1).title = '回填末项已修改';
+  await update(source, last.id, {title:refill.children.at(-1).title});
+  await source.locator('#nativeConfirm').click();
+  await source.locator('#nativeClose:enabled').click();
+  await checkHeld();
+  // 刷新页面并手动同步也不能跳过核对。
+  await source.reload();
+  await source.locator('#sync').click();
+  await source.locator('#sync:enabled').waitFor();
+  await review();
+  await source.locator('#nativeConfirm').click();
+  await source.locator('#nativeReview').waitFor({state:'hidden'});
+  await source.locator('#nativeClose:enabled').click();
 }
 
 export async function exerciseOperations(a, b, drive) {
@@ -116,8 +162,7 @@ export async function exerciseOperations(a, b, drive) {
   right.children.splice(1, 0, removed);
   await step('从另一端回收站恢复到原文件夹及原位置', a,
     () => restore(a, removed, right, 1));
-  const writes = () => drive.calls.filter(c => c.method !== 'GET').length;
-  const before = writes();
+  const before = writeCount(drive);
   const baseline = new Map([[a, await bar(a)], [b, await bar(b)]]);
   for (const page of [b, a, b, a]) {
     await refresh(page);
@@ -125,8 +170,19 @@ export async function exerciseOperations(a, b, drive) {
     assert.deepEqual(await bar(page), baseline.get(page), '重复同步不应改写任何原生节点');
     assert.equal((await fixture(page)).children[0].children[0].id, survivor.get(page));
   }
-  assert.equal(writes(), before, '重复同步不应上传或清理快照');
+  assert.equal(writeCount(drive), before, '重复同步不应上传或清理快照');
   assert.equal(revision(), start + 8);
   assert.equal(drive.files.size, 9, '只保留一份库元数据和八份滚动快照');
   console.log('重复同步后两端原生 ID、内容与顺序稳定，未产生额外云端写入。');
+
+  const refill = {title:'批量回填', children:Array.from({length:9}, (_, i) => ({
+    title:'回填收藏 ' + i, url:'https://example.org/refill/' + i
+  }))};
+  const discarded = (await fixture(b)).children[1].children.at(-1);
+  const plannedRemoval = right.children.pop();
+  assert.deepEqual(plain([discarded]), [plannedRemoval]);
+  expected.push(refill);
+  await step('批量回填与单条移除经核对后只上传一次，过期确认和刷新均未绕过拦截', b,
+    () => reviewRefill(b, a, drive, refill, discarded), 1);
+  assert.equal(drive.files.size, 9);
 }

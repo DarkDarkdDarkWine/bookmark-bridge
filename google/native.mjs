@@ -139,27 +139,65 @@ function physicallyRemoved(model,cloudId) {
   const r=lib.records.get(cloudId);
   return r?.node.id===cloudId&&lib.route(cloudId)===null;
 }
-async function guardBatch(s,b,local,removed,direction,approved) {
-  if(removed.length<5&&!(removed.length>=2&&removed.length===Object.keys(b.mapping).length))return;
-  const token=await digest(json([s.urlDigest,direction,b.names,names(s),local,removed]));
-  if(token===approved)return;
-  s.native.review={token,direction,count:removed.length};
-  throw Error('检测到批量移除，已暂停原生同步。请先核对写前备份与变更明细。');
+// 按原生 ID 识别新项目。移动、改名和虚拟系统目录不算回填，同址书签各自计数。
+function uploadBatch(b,forest) {
+  const before=compose(b.forest,b.layout),local=compose(forest,b.layout,true);
+  const live=guards(forest),system=roots(forest);
+  const removed=all(before.tree).filter(n=>!live.has(n.id));
+  const added=all(local.tree).filter(n=>!Object.hasOwn(b.mapping,n.id)&&!Object.hasOwn(system,n.id));
+  return {direction:'upload',before,local,forest,removed,added};
+}
+function bulkRemoval(b,count) {
+  return count>=5||(count>=2&&count===Object.keys(b.mapping).length);
+}
+function downloadBatch(b,model) {
+  const local=compose(b.forest,b.layout);
+  const removed=all(local.tree).filter(n=>!model.index.has(b.mapping[n.id]));
+  for(const n of removed)check(physicallyRemoved(model,b.mapping[n.id]),
+    '相同内容来自多个设备，身份尚未确定。保留本机副本。');
+  // 下载只沿用移除阈值；触发复核时一并列出该批会写入本机的新增项。
+  let added=[];
+  if(bulkRemoval(b,removed.length)) {
+    const known=new Set(Object.values(b.mapping));
+    for(const n of model.tree)if(slots.some(k=>b.forest[k]&&labels[k]===n.title))known.add(n.id);
+    added=all(model.tree).filter(n=>!known.has(n.id));
+  }
+  return {direction:'download',local,forest:b.forest,removed,added};
+}
+async function batchToken(s,b,{direction,forest,removed,added}) {
+  // 固定两端版本、完整本机快照（含身份守卫）以及两份清单。旧版仅确认移除的令牌不可复用。
+  return digest(json(['native-batch/2',s.urlDigest,direction,b.names,names(s),forest,
+    removed.map(n=>n.id),added.map(n=>n.id)]));
+}
+async function guardBatch(s,b,batch,approved,reviewingUpload=false) {
+  const {direction,removed,added}=batch;
+  // 已拦截的本机批次缩小后，只要还有增删就继续等待核对，防止下次轮询绕过确认。
+  const held=reviewingUpload&&(removed.length||added.length);
+  if(!held&&!bulkRemoval(b,removed.length)&&!(direction==='upload'&&added.length>=10)) {
+    check(direction!=='upload'||!approved,changed);
+    return;
+  }
+  const token=await batchToken(s,b,batch);
+  if(token===approved){delete s.native.review;return;}
+  // 核对期间即可导出该批的写前基线。待核对状态只存计数和令牌，不存明文标题或网址。
+  s.native.backup=b.names;
+  s.native.review={token,direction,count:removed.length,addedCount:added.length};
+  const kind=removed.length&&added.length?'批量新增和移除':added.length?'批量新增':'批量移除';
+  throw Error('检测到'+kind+'，已暂停原生同步。请先核对写前备份与变更明细。');
 }
 export async function reviewBatch(s,api) {
   const b=await readBinding(s);
   const review=s.native.review;
   check(review&&!b.project,changed);
-  const local=compose(b.forest,b.layout);
-  const model=await materialize(s.key,s.data.files);
   const forest=await readForest(api);
-  const live=review.direction==='upload'?guards(forest):null;
-  const removed=all(local.tree).filter(n=>live?!live.has(n.id):!model.index.has(b.mapping[n.id]));
-  check(removed.length===review.count,changed);
-  const token=await digest(json([s.urlDigest,review.direction,b.names,names(s),
-    live?compose(forest,b.layout,true):local,removed.map(n=>n.id)]));
-  check(token===review.token,changed);
-  return {...review,titles:removed.map(n=>n.title+(n.url?'  '+n.url:''))};
+  const upload=review.direction==='upload';
+  if(upload)verifyIdentity(b.forest,forest,true);
+  else check(equal(forest,b.forest),changed);
+  const batch=upload?uploadBatch(b,forest):downloadBatch(b,await materialize(s.key,s.data.files));
+  check(batch.removed.length===review.count&&batch.added.length===review.addedCount&&
+    await batchToken(s,b,batch)===review.token,changed);
+  const title=n=>(n.title+(n.url?'  '+n.url:'（文件夹）')).replace(/[\r\n\u2028\u2029]/g,' ');
+  return {...review,titles:batch.removed.map(title),addedTitles:batch.added.map(title)};
 }
 
 // 由逻辑顶层转回物理书签栏下标。虚拟目录仅记录位置，不调用浏览器系统根的写接口。
@@ -228,15 +266,10 @@ async function finish(s,b,model,api,persist) {
   }
   throw Error('本轮操作较多，稍后继续。');
 }
-function deletedIds(b,local,model) {
-  return all(local.tree).filter(n=>!model.index.has(b.mapping[n.id])).map(n=>{
-    check(physicallyRemoved(model,b.mapping[n.id]),'相同内容来自多个设备，身份尚未确定。保留本机副本。');
-    return n.id;
-  });
-}
 // 捕获本机变化时只以最后一次完整落地的版本为父版本，避免离线修改不经核对覆盖其他端。
 export async function collect(s,api,persist,approved) {
   const b=await readBinding(s);
+  const reviewingUpload=s.native.review?.direction==='upload';
   delete s.native.review;
   if(b.project) {
     const model=await materialize(s.key,subset(s,b.project.target));
@@ -245,10 +278,9 @@ export async function collect(s,api,persist,approved) {
   const forest=await readForest(api);
   verifyIdentity(b.forest,forest,true);
   if(equal(forest,b.forest))return;
-  const before=compose(b.forest,b.layout),local=compose(forest,b.layout,true);
-  const live=guards(forest);
-  const gone=all(before.tree).filter(n=>!live.has(n.id)).map(n=>n.id);
-  await guardBatch(s,b,local,gone,'upload',approved);
+  const batch=uploadBatch(b,forest);
+  await guardBatch(s,b,batch,approved,reviewingUpload);
+  const {before,local}=batch;
   const next=await capture(s.key,subset(s,b.names),before,local,b.mapping);
   check(equal(forest,await readForest(api)),changed);
   const data={forest,layout:layoutOf(forest,local),mapping:next.mapping,names:Object.keys(next.files).sort()};
@@ -272,12 +304,11 @@ export async function project(s,api,persist,approved) {
   if(equal(b.names,target))return;
   const model=await materialize(s.key,s.data.files);
   check(!model.disputes.length,'请先处理收藏页中的冲突，原生写入已暂停。');
-  const local=compose(b.forest,b.layout);
   checkRoots(b,model);
-  const removed=deletedIds(b,local,model);
-  await guardBatch(s,b,local,removed,'download',approved);
+  const batch=downloadBatch(b,model);
+  await guardBatch(s,b,batch,approved);
   check(equal(b.forest,await readForest(api)),changed);
-  if(nextNative(local,model.tree,b.mapping))s.native.backup=b.names;
+  if(nextNative(batch.local,model.tree,b.mapping))s.native.backup=b.names;
   b.project={target};
   await finish(s,b,model,api,persist);
 }

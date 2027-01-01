@@ -294,7 +294,7 @@ class Library {
     const tree=this.root.children,index=new Map(),urls=new Map(),issues=new Set();
     // 旧库中本来就有的重名书签不当作新冲突。
     const warn=(n,hit)=>{if(hit&&(uuid.test(n.id)||uuid.test(hit.id)||this.changed.has(n.id)||this.changed.has(hit.id)))
-      issues.add(this.path(n.id)+' 有同名或同址的并发变更，已保留两项。');};
+      issues.add(this.path(n.id)+' 与其他收藏同名或网址相同，已分别保留。');};
     const walk=(n,path)=>{
       index.set(n.id,{node:n,path,depth:path.length,parentId:this.records.get(n.id).parentId});
       if(n.url) {

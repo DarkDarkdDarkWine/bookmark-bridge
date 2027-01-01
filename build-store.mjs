@@ -85,7 +85,7 @@ export async function buildStore(output,{browser='chrome',clientId='',publicKey=
       .replace("import {createAccess} from './identity.mjs';","import {createEdgeAccess} from './edge-auth.mjs';")
       .replace('const access=createAccess();','const access=createEdgeAccess('+JSON.stringify({clientId,brokerOrigin,itemId})+');'));
   }
-  const disclosure=relay?'DarkWine 的授权服务（'+new URL(brokerOrigin).hostname+'）会处理授权码、访问和刷新令牌，有能力读取应用目录并解密书签。扩展加密保存本机令牌，书签由扩展直接与 Drive 同步。':'';
+  const disclosure=relay?'DarkWine 在 Cloudflare Workers 上运行的授权服务（'+new URL(brokerOrigin).hostname+'）会处理授权码、校验串和令牌。双方在处理有效令牌时有能力读取应用目录并解密书签。服务程序不保存凭据。扩展在本机加密保存令牌，书签直连 Drive。':'';
   files.set('privacy.html',files.get('privacy.html')
     .replace('访问令牌由浏览器管理。',disclosure||'访问令牌由浏览器管理。')
     .replace('及 Chrome 网上应用店用户数据政策',browser==='edge'?'及 Microsoft Edge 加载项开发者政策':'及 Chrome 网上应用店用户数据政策'));

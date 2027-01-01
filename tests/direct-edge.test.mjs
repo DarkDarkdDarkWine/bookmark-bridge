@@ -116,6 +116,7 @@ test('Edge 测试与商店包只给授权服务和 Drive 联网权限，草稿�
       const html=await readFile(join(dir,file),'utf8');
       assert.match(html,/auth\.example\.org/);
       assert.match(html,/解密书签/);
+      assert.match(html,/Cloudflare Workers/);
       assert.doesNotMatch(html,/Chrome|client_secret|脚本配对/i);
     }
   }

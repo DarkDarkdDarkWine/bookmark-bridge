@@ -4,12 +4,13 @@
     <button id="nativeClose" type="button" class="icon-button" aria-label="关闭原生设置"><svg class="icon"><use href="#i-close"/></svg></button>
   </div>
   <p>开启后可直接用星标或 ⌘D 收藏网页。书签栏、其他书签和可用的移动收藏会通过 Google Drive 与其他已关联浏览器双向同步。</p>
-  <p>改名、移动和删除也会传到其他设备。删除可在插件回收站恢复。批量删除需另行确认。请在每个浏览器同步账号中只启用一台电脑。</p>
+  <p>改名、移动和删除也会同步。删除可在插件回收站恢复。每个浏览器同步账号请只启用一台电脑。</p>
+  <p>本机一次新增的书签和文件夹合计达到 10 项时，上传前会请你确认。批量移除也需另行确认。</p>
   <p id="nativeError" role="alert"></p>
   <div class="native-actions">
     <button class="primary" id="nativePreview">预览原生关联</button>
     <button class="secondary" id="nativeTest">隔离自检</button>
-    <button class="primary" id="nativeReview" hidden>核对批量移除</button>
+    <button class="primary" id="nativeReview" hidden>核对批量变更</button>
     <button class="secondary" id="nativeBackup" hidden>下载写前备份</button>
     <button class="secondary" id="nativeStop" hidden>停用原生同步</button>
   </div>

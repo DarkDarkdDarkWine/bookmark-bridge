@@ -370,6 +370,65 @@ both('批量删除须两端分别确认，写前备份保留被移除项目',asy
   await stable(sim);
 });
 
+both('后台发现 10 项回填及一次删除时零请求，确认当前两份清单后才上传，接收端无需另批新增',async sim=>{
+  const {edge,chrome,cloud}=sim;
+  const {local}=chrome;
+  local.detach(local.bar.children[0].id);
+  const folder=local.add({title:'回填目录'});
+  for(let i=0;i<9;i++)local.add({title:'回填项目'+i,url:first.url,parentId:folder.id});
+  const requests=cloud.requests,writes=cloud.writes,files=structuredClone(chrome.saved().data.files);
+  const event={background:true,event:true};
+  const held=await chrome.sync(event);
+  assert(held.nativeReview&&held.nativeBackup);
+  assert.equal(held.cloud,'attention');
+  assert.match(held.nativeError,/批量新增和移除/);
+  assert.deepEqual(contents(held.tree),[first]);
+  const old=await chrome.action('review');
+  assert.equal(old.addedCount,10);
+  assert.equal(old.count,1);
+  assert.match(old.addedTitles[0],/回填目录.*文件夹/);
+  assert.match(old.titles[0],/初始收藏/);
+  assert.equal((await chrome.sync()).nativeReview,true);
+  assert.equal((await chrome.action('review')).token,old.token);
+  assert.deepEqual(contents((await chrome.before()).tree),[first]);
+  assert.doesNotMatch(JSON.stringify(chrome.saved()),/回填目录|回填项目|example\.org/);
+  local.bar.children[0].children[1].url='https://example.org/changed?src=sync#test';
+  assert.equal((await chrome.action('approve',old.token)).nativeReview,true);
+  const current=await chrome.action('review');
+  assert.notEqual(current.token,old.token);
+  assert.match(current.addedTitles[2],/changed\?src=sync#test/);
+  await assert.rejects(chrome.action('approve',old.token));
+  assert.deepEqual(chrome.saved().data.files,files);
+  assert.deepEqual(local.writes,[]);
+  assert.equal(cloud.requests,requests);
+  assert.equal(cloud.writes,writes);
+  const expected=contents(local.bar.children);
+  const sent=healthy(await chrome.action('approve',current.token));
+  assert.equal(sent.trash.length,1);
+  assert.deepEqual(contents(sent.tree),expected);
+  assert.deepEqual(contents((await chrome.before()).tree),[first]);
+  assert(cloud.writes>writes);
+  healthy(await edge.sync());
+  assert.deepEqual(contents(edge.local.bar.children),expected);
+  assert.deepEqual(contents((await edge.before()).tree),[first]);
+  await stable(sim);
+});
+
+both('批量回填核对时可停用关联，保留本机内容和写前备份，不向云端提交新增',async({edge,chrome,cloud})=>{
+  for(let i=0;i<11;i++)chrome.local.add({title:'批量收藏'+i,url:'https://example.org/local/'+i});
+  const prior=await chrome.local.api.getTree(),writes=cloud.writes;
+  assert((await chrome.sync()).nativeReview);
+  const preview=await chrome.action('review');
+  const stopped=await chrome.action('stop');
+  assert(!stopped.native&&!stopped.nativeReview&&stopped.nativeBackup);
+  await assert.rejects(chrome.action('approve',preview.token));
+  await chrome.sync();
+  assert.deepEqual(await chrome.local.api.getTree(),prior);
+  assert.deepEqual(contents((await chrome.before()).tree),[first]);
+  assert.deepEqual(contents(healthy(await edge.sync()).tree),[first]);
+  assert.equal(cloud.writes,writes);
+});
+
 test('快照 · 两端交替改名 18 次仅占 8 个文件，轮询时不下载正文、不回写',async t=>{
   const sim=await fixture(t,{compact:true}),{edge,chrome,cloud}=sim;
   const devices=[edge,chrome],originalIds=devices.map(d=>d.local.bar.children[0].id);
