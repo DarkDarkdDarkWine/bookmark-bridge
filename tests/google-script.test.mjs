@@ -127,6 +127,27 @@ test('未部署不建库，手动配对唯一、私有，重复运行不修改�
   assert.deepEqual(t.files, before);
 });
 
+test('配对优先采用脚本属性 deploymentUrl，拒绝无效覆盖，未配置时使用自动部署地址', () => {
+  const manual = url.replace('test-deployment', 'manual-deployment');
+  for (const detected of [null, url.replace('/exec', '/dev'), url]) {
+    const t = fixture();
+    t.state.url = detected;
+    t.props.deploymentUrl = manual;
+    t.prepare();
+    assert.equal(JSON.parse(t.files.get(t.props.pair).text).url, manual);
+  }
+  for (const invalid of ['', manual.replace('/exec', '/dev'), manual.replace('https:', 'http:'),
+    manual.replace('script.google.com', 'script.google.com.example.test'), manual + '?preview=1', 'bad URL']) {
+    const t = fixture();
+    t.props.deploymentUrl = invalid;
+    assert.throws(t.prepare);
+    assert.deepEqual(t.calls, []);
+  }
+  const auto = fixture();
+  auto.prepare();
+  assert.equal(JSON.parse(auto.files.get(auto.props.pair).text).url, url);
+});
+
 test('配对文件创建中断，重试复用原有文件 ID，不通过名称认领其他目录', () => {
   const t = fixture();
   t.state.afterCreate = file => {

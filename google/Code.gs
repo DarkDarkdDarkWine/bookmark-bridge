@@ -66,14 +66,17 @@ function provision_(meta, blob) {
   catch (e) { metadata_(meta.id); } // 已存在也必须通过下方的所有权、类型和内容检查。
 }
 function prepareBridge() {
-  const url = ScriptApp.getService().getUrl();
+  // 从编辑器执行时自动值可能是开发地址。正式地址只从本项目设置读取，绝不接受请求传值。
+  const props = PropertiesService.getScriptProperties();
+  const url = props.getProperties().deploymentUrl ?? ScriptApp.getService().getUrl();
   if (!matches_(url, /^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/))
-    throw new Error('请先部署为 Web 应用，再在编辑器运行 prepareBridge。');
+    throw new Error('请先部署为 Web 应用，将正式 /exec 网址填入脚本属性 deploymentUrl，再运行 prepareBridge。');
+  let stage = '获取配置';
   try {
     locked_(() => {
-      const props = PropertiesService.getScriptProperties();
       let p = props.getProperties();
       if (!p.folder && !p.pair && !p.secret && !p.ready) {
+        stage = '预留文件 ID';
         const ids = Drive.Files.generateIds({count: 2, space: 'drive'}).ids;
         p = {folder: ids[0], pair: ids[1], secret: hash_(Array.from({length: 4}, () => Utilities.getUuid()).join(''))};
         require_(validConfig_(p));
@@ -81,18 +84,22 @@ function prepareBridge() {
       }
       require_(validConfig_(p));
       const text = JSON.stringify({format: 'bookmark-bridge/google/1', url, secret: p.secret});
+      stage = '创建目录';
       if (!p.ready) provision_({id: p.folder, name: BRIDGE_.folder, mimeType: BRIDGE_.directory,
         appProperties: {bbKind: 'folder'}}, null);
+      stage = '检查目录';
       directory_(p);
+      stage = '创建配对文件';
       if (!p.ready) provision_({id: p.pair, name: BRIDGE_.pair, mimeType: BRIDGE_.json,
         parents: [p.folder], appProperties: {bbKind: 'pair'}}, Utilities.newBlob(text, BRIDGE_.json, BRIDGE_.pair));
+      stage = '检查配对文件';
       const f = metadata_(p.pair);
       require_(private_(f, p.pair, 'pair') && child_(f, p.folder) && f.name === BRIDGE_.pair &&
         f.sha256Checksum === hash_(text), 'changed');
       if (!p.ready) props.setProperty('ready', '1');
     });
   } catch (e) {
-    throw new Error('无法确认私有目录和配对文件。请核对高级 Drive v3、原部署地址和共享权限后重试。');
+    throw new Error('无法确认私有目录和配对文件。请核对高级 Drive v3、原部署地址和共享权限后重试。失败步骤为' + stage + '。');
   }
 }
 

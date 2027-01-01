@@ -1,4 +1,6 @@
-# 书签桥 · Google Drive 0.9.0
+# 书签桥 · Google Drive 0.9.1
+
+本次修复只影响云端脚本首次初始化。浏览器扩展仍为 0.9.0，已配对的用户无需重新安装或重新建库。
 
 在 Mac 的 Edge 和 Chrome 打开「书签桥 · Google Drive」，两端可以编辑同一份加密收藏。无需本机服务。Safari 暂不接入这个版本。
 
@@ -18,8 +20,9 @@
 1. 解压发行附件，保持 `Chromium` 目录路径不变。在 Edge、Chrome 的扩展管理页开启开发者模式，分别加载此目录。新版名称是「书签桥 · Google Drive」。它只申请定时和存储权限，以及 `script.google.com`、`script.googleusercontent.com` 两个域名。旧版 OneDrive 插件及缓存可保留。
 2. 用自己的 Google 账号打开 [Apps 脚本](https://script.google.com/home)，新建「书签桥」项目。打开「项目设置」，勾选在编辑器中显示清单文件。将 `google/appsscript.json` 的内容放入同名清单，将 `google/Code.gs` 放入空白代码文件。核对只启用 Drive v3 和 `drive.file`，保存。
 3. 选择「部署」→「新建部署」→「Web 应用」。以本人身份执行，访问人员为「任何人」。核对项目归属和申请的权限，完成 Google 授权。不要把部署地址发到公开渠道。若组织禁止公开部署，不要放宽组织策略。
-4. 完成部署后，在编辑器里选 `prepareBridge` 并运行一次。只在这个步骤生成配对信息。打开个人云端硬盘新建的「书签桥」文件夹，下载「书签桥.bbpair」。它是敏感文件，请保存在本人可访问的本机专用目录。脚本更新时使用「管理部署」为同一部署选择新版本，保留原始地址、脚本属性和目录。
-5. 如果已有 `Mac.key` 及对应的 `.bbcloud` 备份，正式建库时继续使用原密钥。新库或测试库请在私有目录另建独立密钥，命令 `node -e "require('node:fs').writeFileSync('BridgeTest.key', require('node:crypto').randomBytes(32), {mode:0o600,flag:'wx'})"` 只新建文件，不覆盖已有密钥。
+4. 在「部署」→「管理部署」选中刚发布的 Web 应用，复制以 `/exec` 结尾的正式网址。在「项目设置」→「脚本属性」中添加 `deploymentUrl`，将网址粘贴到值栏并保存。只用自己项目的正式部署网址，不要填测试用的 `/dev` 地址。未设置属性时脚本会尝试自动获取网址，某些编辑器会话无法自动取得正式地址。
+5. 在编辑器里选 `prepareBridge` 并运行一次。确认执行日志显示「执行完毕」。打开个人云端硬盘新建的「书签桥」文件夹，下载「书签桥.bbpair」。它是敏感文件，请保存在本人可访问的本机专用目录。脚本更新时使用「管理部署」为同一部署选择新版本，保留原始地址、脚本属性和目录。
+6. 如果已有 `Mac.key` 及对应的 `.bbcloud` 备份，正式建库时继续使用原密钥。新库或测试库请在私有目录另建独立密钥，命令 `node -e "require('node:fs').writeFileSync('BridgeTest.key', require('node:crypto').randomBytes(32), {mode:0o600,flag:'wx'})"` 只新建文件，不覆盖已有密钥。
 
 ## 先做隔离测试
 
