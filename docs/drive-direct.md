@@ -48,10 +48,11 @@
 node tools/ci-direct.mjs
 node tools/ci-direct.mjs --smoke
 node tools/ci-native-direct.mjs
-node tools/ci-native-direct.mjs --edge --relay
+node tools/ci-native-direct.mjs --edge --relay --operations
 ```
 
 - `--smoke` 检查临时配置中的示例操作、外部请求和原生书签隔离。
+- `--operations` 在两个目录中收藏相同名称和网址，逐步测试改名、修改网址、移动、排序、删除其中一份和跨端恢复。每次检查目录、顺序和回收站。四轮重复同步后，原生 ID 和快照版本应保持不变。
 - `ci-native-direct.mjs` 使用两个临时配置和真实书签 API。`--edge` 选择第二端的浏览器，`--relay` 让第二端运行 Edge 构建和内存中的授权服务。可追加 `--wait-alarm`，关闭收藏页后等待后台检查。核对首次上传预览、空端关联、改名、暂停后刷新、恢复补发及清除。
 - `node tools/check-ui.mjs` 和 `node tools/check-ui.mjs --edge` 检查界面，输出到 `store-build/ui-check/`。示例见[连接页](store-media/00-connect.png)、[浅色列表](store-media/01-library.png)和[深色列表](store-media/05-library-dark.png)。
 - **验证边界**　以上均使用合成数据。Google 登录、令牌响应和 Drive 为模拟实现。结果以本次运行的退出码及通过、失败、取消数为准。[历史跨平台记录](https://github.com/DarkDarkdDarkWine/bookmark-bridge/actions/runs/53171492343)仅对应当时提交。

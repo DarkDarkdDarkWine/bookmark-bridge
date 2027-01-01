@@ -32,4 +32,4 @@ jobs:
       - name: Native bookmark sync with synthetic OAuth and Drive
         run: node tools/ci-native-direct.mjs
       - name: Edge authorization and renewal with a local Worker and simulated Google endpoints
-        run: node tools/ci-native-direct.mjs --relay
+        run: node tools/ci-native-direct.mjs --relay --operations

@@ -1,5 +1,6 @@
 // 两个全新配置使用真实扩展页、书签 API 和后台事件。仅在临时包中注入合成授权。
 // --relay 让第二端运行 Edge 构建和内存 Worker，--edge 指定第二端使用本机 Edge 浏览器。
+// --operations 追加原生书签编辑、移动、排序、删除和回收站恢复回归。
 import assert from 'node:assert/strict';
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -9,9 +10,10 @@ import {chromium} from 'playwright';
 import {buildStore} from '../build-store.mjs';
 import {fakeDrive} from '../tests/direct-drive-fake.mjs';
 import {buildRelay} from './ci-oauth-relay.mjs';
+import {exerciseOperations} from './ci-operations.mjs';
 
 const args = process.argv.slice(2);
-assert(args.every(a => ['--edge','--relay','--wait-alarm'].includes(a)));
+assert(args.every(a => ['--edge','--relay','--wait-alarm','--operations'].includes(a)));
 const drive = fakeDrive(), contexts = [], errors = [];
 const requests = new WeakMap();
 const countRequests = page => requests.get(page.context());
@@ -272,6 +274,7 @@ try {
   assert.equal(writes(), 4);
   const [source, target] = args.includes('--wait-alarm') ? await receiveByAlarm(a, b) : [a, b];
   await pauseAndResume(source, target);
+  if (args.includes('--operations')) await exerciseOperations(source, target, drive);
   await clearLocal(source, false);
   await clearLocal(target, true);
   relay?.verify();
