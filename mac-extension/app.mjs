@@ -2,6 +2,8 @@ import {apply,preview} from './receiver.mjs';
 import {seal,unseal,checkHead,checkScope,hash,sealBackup} from './packet.mjs';
 import {entries, totals} from './native.mjs';
 import {selectLive} from './live-scope.mjs';
+import {previewMirror,applyMirror} from './mirror.mjs';
+import {proof} from './mirror-proof.mjs';
 
 const $ = id=>document.getElementById(id);
 const storage=chrome.storage.local;
@@ -9,7 +11,10 @@ const lock = fn=>navigator.locks.request('mac-bookmark-session',fn);
 let checked, review;
 function clear() {
   checked=review=null;
-  for (const id of ['review','sourceReady','notice']) $(id).hidden=true;
+  for (const id of ['review','sourceReady','notice','mirrorDecision']) $(id).hidden=true;
+  $('replaceCheck').checked=false;
+  $('phrase').value='';
+  $('replace').disabled=true;
   $('confirm').checked=$('sourceCheck').checked=false;
   $('apply').disabled=$('publish').disabled=true;
   $('rows').replaceChildren();
@@ -116,7 +121,59 @@ function render(plan,revision) {
   $('decision').hidden=!plan.selected.length;
   $('review').hidden=false;
 }
-for(const id of ['key','packet','scopeFile']) $(id).onchange=clear;
+async function exported(id) {
+  const chosen=$(id).files[0];
+  if (!chosen?.size || chosen.size>64*1024*1024) throw new Error('请选择两份完整的浏览器书签 HTML 导出。');
+  return new TextDecoder('utf-8',{fatal:true}).decode(await chosen.arrayBuffer());
+}
+async function verifyFiles(source, raw) {
+  return proof(source,raw,await exported('sourceProof'),await exported('targetProof'));
+}
+function renderMirror(plan) {
+  const {before,after,onlyTarget,onlySource,identical,syncing}=plan;
+  $('decision').hidden=true;
+  $('summary').textContent=identical?'两端书签已完全一致，无需替换。':
+    '一次性替换　'+before.books+' 条 → '+after.books+' 条';
+  $('hint').textContent='Chrome 独有 '+onlyTarget+' 个网址，Edge 独有 '+onlySource+' 个网址。'+
+    '普通文件夹 '+before.folders+' 个 → '+after.folders+' 个。'+
+    (syncing?'已启用账号同步，移除和新增操作可能影响其他设备。':'当前书签位置为本地。')+
+    (identical?'':'已核对两份原生导出。写入前会在扩展本地另存完整备份。替换会重新创建书签，内部 ID 和创建时间会变化。');
+  const fragment=document.createDocumentFragment();
+  const list=(tree,action,style)=>{
+    for(const n of entries(tree)){
+      if(n.folder && !n.path.length) continue;
+      const row=document.createElement('tr');
+      row.className=style;
+      for(const value of [action,n.title,n.path.join(' › ')]){
+        const cell=document.createElement('td');
+        cell.textContent=value;
+        row.append(cell);
+      }
+      const info=document.createElement('small');
+      info.textContent=n.folder?'文件夹':n.url;
+      row.children[1].append(info);
+      fragment.append(row);
+    }
+  };
+  if(!identical) list(plan.beforeTree,'移除原项','remove');
+  list(plan.afterTree,identical?'一致':'按源重建','create');
+  $('rows').replaceChildren(fragment);
+  $('phraseLabel').textContent='输入「'+review.phrase+'」以确认本次操作';
+  $('mirrorDecision').hidden=identical;
+  $('review').hidden=false;
+}
+for(const id of ['key','packet','scopeFile','sourceProof','targetProof']) $(id).onchange=clear;
+$('mirror').checked=false;
+$('mirror').onchange=()=>{
+  clear();
+  $('proof').hidden=!$('mirror').checked;
+  $('scanTarget').textContent=$('mirror').checked?'预览整库替换':'检查差异';
+};
+function approved(){
+  return $('mirror').checked && review?.mirror && $('replaceCheck').checked &&
+    $('phrase').value===review.phrase;
+}
+$('replaceCheck').onchange=$('phrase').oninput=()=>{$('replace').disabled=!approved();};
 $('confirm').onchange=()=>{$('apply').disabled=!$('confirm').checked;};
 $('sourceCheck').onchange=()=>{$('publish').disabled=!$('sourceCheck').checked;};
 
@@ -158,25 +215,54 @@ if(edge) {
   });
 } else if(chromeMac) {
   $('title').textContent='接收 Edge 收藏';
-  $('intro').textContent='逐条核对后再写入独立目录。同一网址已在本机出现、目录有歧义或存在命名冲突时，保留现状。';
+  $('intro').textContent='默认仅新增到独立目录。只有单次整库替换会移除现有内容，必须单独预览并确认。';
   $('route').textContent='OneDrive　→　Chrome';
   $('target').hidden=$('history').hidden=false;
   $('history').ontoggle=()=>{if($('history').open) listBackups().catch(e=>message(e.message,true));};
   handle('scanTarget',async()=>{
     clear();
-    const packet=await receive(), plan=await preview(chrome,packet.tree);
+    const packet=await receive();
+    if($('mirror').checked) {
+      const plan=await previewMirror(chrome,packet.tree);
+      const files=plan.identical?null:await verifyFiles(packet.tree,await chrome.bookmarks.getTree());
+      review={mirror:true,token:plan.token,digest:packet.digest,files,at:Date.now(),
+        phrase:'替换为'+plan.after.books+'条'};
+      renderMirror(plan);
+      return;
+    }
+    const plan=await preview(chrome,packet.tree);
     review={digest:packet.digest,token:plan.token};
     render(plan,packet.revision);
   });
   handle('apply',async()=>{
     const {tree,revision,digest,keyId,scopeId}=await receive();
-    if(!$('confirm').checked || !review || digest!==review.digest) throw new Error('请重新核对快照。');
+    if($('mirror').checked || review?.mirror || !$('confirm').checked || !review || digest!==review.digest) throw new Error('请重新核对快照。');
     const plan=await preview(chrome,tree);
     if(plan.token!==review.token) throw new Error('预览已过期，请重新检查差异。');
     await storage.set({macHead:{revision,digest,keyId,scopeId}});
     const {added}=await apply(chrome,tree,review.token);
     clear();
     message('已备份并新增 '+added+' 条书签。所有原有书签均通过复查。');
+    await listBackups();
+  });
+  handle('replace',async()=>{
+    const {tree,revision,digest,keyId,scopeId}=await receive();
+    const current=review, age=Date.now()-current?.at;
+    if(!approved() || !current.files || current.digest!==digest || age<0 || age>900000) {
+      throw new Error('确认已失效，请重新预览整库替换。');
+    }
+    const plan=await previewMirror(chrome,tree);
+    if(plan.token!==current.token || plan.identical) throw new Error('目标已变化，请重新核对备份并预览。');
+    const result=await applyMirror(chrome,tree,current.token,async backup=>{
+      if(await verifyFiles(tree,backup.tree)!==current.files) throw new Error('写前备份已变化。');
+      // 上面已逐项核验外部 HTML，核心另存完整 API 备份并回读，避免重复占用扩展存储。
+      await storage.set({macHead:{revision,digest,keyId,scopeId}});
+      const saved=(await storage.get('macHead')).macHead;
+      return saved?.digest===digest && saved.revision===revision && saved.keyId===keyId && saved.scopeId===scopeId;
+    });
+    $('mirror').checked=false;
+    $('mirror').onchange();
+    message('替换核验通过。Chrome 现有 '+plan.after.books+' 条书签、'+plan.after.folders+' 个文件夹。已备份原来的 '+result.removed+' 条书签。已恢复默认仅新增模式。');
     await listBackups();
   });
 } else {

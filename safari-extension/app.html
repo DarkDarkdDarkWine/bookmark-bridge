@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>书签桥 · Safari 核对页</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header><strong>书签桥　/　Safari</strong><span>本机处理 · 不联网</span></header>
+    <h1>核对 Edge 收藏</h1>
+    <p>选择同一批次的四个文件。核对完整的名称、网址、目录和顺序后，才能生成导入文件。</p>
+    <section>
+      <label>本机密钥 <small>Mac.key</small><input type="file" id="key"></label>
+      <label>收藏范围 <small>Edge-scope.json</small><input type="file" id="scope"></label>
+      <label>Edge 加密包 <small>.bbx</small><input type="file" id="packet"></label>
+      <label>清理后的 Edge 原始导出 <small>.html</small><input type="file" id="original"></label>
+      <button type="button" id="verify">核对四个文件</button>
+    </section>
+    <p role="status" id="status" aria-live="polite">请选择文件。密钥只用于本次解密。</p>
+    <section id="preview" hidden>
+      <h2 id="count"></h2>
+      <p id="stamp"></p>
+      <details><summary>查看收藏夹栏顺序</summary><ol id="items"></ol></details>
+      <p class="notice">生成的 HTML 含完整网址，未加密。请保存在本机私人目录，不要发给他人或放入网盘。</p>
+      <button type="button" id="save">生成并下载 Safari 导入文件</button>
+    </section>
+    <footer>
+      <h2>接下来需要使用 Safari 的导入菜单</h2>
+      <p>先通过「文件」导出 Safari 现有书签并核对备份。再选「文件」中的「从文件或文件夹导入浏览数据」，仅选生成的 HTML，导入一次。完成后重新导出核对。</p>
+      <p>导入可能保留旧内容或增加外层目录。再次导入可能产生重复。此扩展不会删除旧书签，也不能单独完成覆盖。</p>
+      <p id="capabilities"></p>
+    </footer>
+  </main>
+  <script type="module" src="app.mjs"></script>
+</body>
+</html>

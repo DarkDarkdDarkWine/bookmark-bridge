@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="app.css"><link rel="stylesheet" href="mac.css">
 <script type="module" src="app.mjs"></script></head>
 <body>
-<header><div class="wrap"><div class="brand"><svg width="27" height="31" fill="none" viewBox="0 0 27 31" aria-hidden="true"><path d="M5 23V2h18v21l-9-6z" fill="#19705c"/><path d="M2 29q12-13 23 0" stroke="#19705c" stroke-width="3"/></svg>书签桥</div><span id="route">Mac 版　0.5.0</span></div></header>
+<header><div class="wrap"><div class="brand"><svg width="27" height="31" fill="none" viewBox="0 0 27 31" aria-hidden="true"><path d="M5 23V2h18v21l-9-6z" fill="#19705c"/><path d="M2 29q12-13 23 0" stroke="#19705c" stroke-width="3"/></svg>书签桥</div><span id="route">Mac 版　0.6.0</span></div></header>
 <main class="wrap">
 <h1 id="title">正在检查浏览器</h1>
 <p id="intro"></p>
@@ -29,13 +29,27 @@
 <hr>
 <label for="packet"><strong>OneDrive 加密快照</strong></label>
 <input type="file" id="packet" accept=".bbx">
+<label class="ack"><input type="checkbox" id="mirror" autocomplete="off">仅本次用 Edge 替换 Chrome 的全部普通书签</label>
+<div id="proof" hidden>
+<p class="caution">替换范围包括书签栏、其他书签和移动书签。目标端独有的书签会被移除，Google 同步可能把变更传给其他设备。请先保留两份浏览器原生导出。</p>
+<label for="sourceProof"><strong>已核对的 Edge 收藏夹 HTML</strong></label>
+<input type="file" id="sourceProof" accept=".html,.htm">
+<label for="targetProof"><strong>替换前 Chrome 书签 HTML 备份</strong></label>
+<input type="file" id="targetProof" accept=".html,.htm">
+</div>
 <button id="scanTarget">检查差异</button>
 </div>
 </div>
 <div id="notice" role="status" hidden></div>
 <section class="panel" id="review" hidden>
 <h2 id="summary"></h2><p id="hint"></p>
-<div class="tablewrap"><table><thead><tr><th>处理</th><th>名称和网址</th><th>Edge 中的位置</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="tablewrap"><table><thead><tr><th>处理</th><th>名称和网址</th><th>文件夹</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div id="mirrorDecision" hidden>
+<label class="ack"><input type="checkbox" id="replaceCheck" autocomplete="off">我已备份并核对替换清单，明白旧书签和文件夹会被移除，影响可能同步到其他设备。已检查没有从 Chrome 回传到 Edge 的途径。</label>
+<label for="phrase" id="phraseLabel"></label>
+<input id="phrase" type="text" spellcheck="false" autocomplete="off">
+<button id="replace" disabled>备份并替换全部 Chrome 书签</button>
+</div>
 <div id="decision">
 <label class="ack"><input id="confirm" type="checkbox">我已核对新增清单，确认其他同步工具不会把此目录传回 Edge。</label>
 <button id="apply" disabled>备份并新增</button>
@@ -46,5 +60,5 @@
 <p>备份只保存在本机扩展中。卸载前请下载到个人专用目录，避免同步到网盘。</p>
 <div id="backups"></div>
 </details>
-<footer>只在操作时访问书签　·　不修改已有条目　·　不传播删除</footer>
+<footer>只在操作时访问书签　·　默认仅新增　·　整库替换需要单独确认</footer>
 </main></body></html>

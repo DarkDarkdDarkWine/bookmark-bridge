@@ -40,3 +40,11 @@ private/
 !/mac-extension/app.html
 !/read-only/manifest.json
 !/read-only/audit.html
+!/safari-src/
+!/safari-extension/
+!/safari-src/manifest.json
+!/safari-src/app.html
+!/safari-src/popup.html
+!/safari-extension/manifest.json
+!/safari-extension/app.html
+!/safari-extension/popup.html

@@ -28,6 +28,9 @@ async function main() {
   const state=await readFile(join(dirname(keyFile),'Safari.json'),'utf8')
     .then(JSON.parse).catch(e=>{if(e.code!=='ENOENT')throw e;return {};});
   let pending=state.pending;
+  if (pending?.mode === 'safari-mirror') {
+    throw new Error('有一批整库替换尚未核验，请勿重复导入。请用 mac/safari-mirror.mjs 的 staged 或 verify 核验批次 '+pending.dir);
+  }
   if (!pending) {
     console.log('\n请准备好 Edge 最新的加密包。在 Safari 的「文件」菜单导出浏览数据，仅勾选「书签」。');
     const packet=await pathInput('选择 Edge 的 .bbx 加密快照');

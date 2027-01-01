@@ -1,0 +1,27 @@
+:root{font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#18383c;background:#f7f9f6}
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}
+main{max-width:800px;margin:auto;padding:1.8rem 5% 3rem}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;border-bottom:1px solid #cad8d5;padding-bottom:1rem;color:#075e58}
+h1{margin:1.6rem 0 .4rem;font-size:clamp(26px,4vw,34px)}
+h2{font-size:19px}
+p{color:#49636a;margin:.4rem 0 .8rem}
+small,header span,#capabilities{color:#567074;font-size:14px;font-weight:400}
+section{background:white;padding:1rem 1.3rem 1.3rem;border-radius:12px;border:1px solid #dbe5e1;margin-top:1.4rem}
+label{display:grid;grid-template-columns:1fr 54%;padding:12px 0;border-bottom:1px solid #e6ece9;font-weight:600;font-size:15px}
+input{align-self:center;grid-area:1 / 2 / span 2 / 3;max-width:100%;font:inherit;font-weight:400}
+button,input::file-selector-button{padding:.55rem .9rem;border:0;border-radius:7px;cursor:pointer;font:inherit}
+button{margin-top:1rem;background:#08665b;color:white;font-weight:600}
+input::file-selector-button{background:#e5f1ed;color:#0a534b;margin-right:.7rem}
+button:hover{background:#064e47}
+button:disabled{opacity:.6;cursor:default}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #43998f;outline-offset:4px}
+summary,#status{color:#075e58}
+summary{cursor:pointer}
+li{overflow-wrap:anywhere}
+.notice,#status.error{color:#914014}
+#status{padding-top:.5rem;font-weight:550}
+footer{border-top:1px solid #cad8d5;margin-top:1.6rem;padding-top:1.4rem;font-size:15px}
+.popup{background:white;width:285px;padding:18px}
+.popup button{margin:0;width:100%}
+@media(max-width:575px){label{display:block}input{display:block;margin-top:.5rem}}

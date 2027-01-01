@@ -1,8 +1,8 @@
-# 书签桥 0.5.0 · Mac 上的 Edge、Chrome 和 Safari
+# 书签桥 0.6.0 · Mac 上的 Edge、Chrome 和 Safari
 
 手机与 Mac 的 Edge 继续用微软同步。Mac 的 Edge 只发布，Chrome 和 Safari 各自读取同一份 OneDrive 加密包。Chrome 需要确认后追加，Safari 需要用户通过菜单导入一次并重新导出核对。关闭页面和助手后没有后台任务。不要打开第二条从 Chrome 或 Safari 到 Edge 的回传路径。
 
-**范围**　本版支持通过预览的新增。它保留原有内容，暂缓重复、可能改名、可能改址和有歧义的项。原型的自动轮询只支持合成数据，不能拿 0.3 的测试包来发布真实书签。
+**日常使用默认仅新增。** 保留原有内容，暂缓重复和冲突，不传播删除。需要一次性迁移整库时，请先阅读 [Chrome 单次整库替换](#chrome-单次整库替换) 或 [Safari 临时扩展与整库核验](#safari-临时扩展与整库核验)。这两个流程都要求先备份。0.3 的自动轮询仅适用于合成数据。
 
 ## 开始前
 
@@ -18,7 +18,7 @@ node mac/sync.mjs init
 
 ## 指定哪些收藏有效
 
-0.5.0 只发布明确选中的收藏夹栏入口及其子树。其他收藏夹和未选中的顶层书签不会进入快照。旧的全库快照不能用于本版导入，旧备份和已同步的书签仍保留。选中范围不代表允许删除其他收藏。
+只发布明确选中的收藏夹栏入口及其子树。其他收藏夹和未选中的顶层书签不会进入快照。缺少范围标识的旧快照不能用于本版导入。**整库模式要求本次 Edge 完整导出与加密快照一致**，包括名称、网址、文件夹和顺序。导出中若还包含范围外书签，请先用增量模式核对。
 
 如果本机已有 `~/Library/Application Support/BookmarkBridge/Mac/Edge-scope.json`，直接在扩展中选用它。首次在新设备设置范围，可以使用 Edge 原生 HTML 导出，在收藏夹栏中从左到右按 1 开始编号，文件夹和独立书签各算一项。下例会选择前 3 个入口和第 5 个入口。请按实际情况替换编号。
 
@@ -47,14 +47,14 @@ node mac/sync.mjs scope "/本机/Edge.html" 1-3,5
 node mac/sync.mjs publish "/本机/Edge.html" "/已创建的OneDrive专用目录"
 ```
 
-### 2　Chrome 接收
+### 2　Chrome 默认增量接收
 
 - 在 `chrome://extensions` 通过[加载解压缩的扩展](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world)选择同一个 [mac-extension](../mac-extension/) 目录。请勿加载仅用于测试的 `extension/`。扩展只申请书签和扩展本地存储权限，不申请网站、网络或网盘权限。Chromium 的书签权限覆盖整个配置。程序通过浏览器品牌区分角色，建议使用标准版 Edge 和 Chrome，不要使用修改后的 UA。
 - 首次选择同一份 Edge-scope.json、同一把本机密钥和最新的 `.bbx`，点「检查差异」。在[预览](mac-sync.png)里检查每项的标题、网址和位置。接收目录是「其他书签 / 书签桥 · Edge 批次标识」，其下按原目录排列。若有两个「其他书签」或不能判断账号同步状态，程序会停止。
 - 确认后才会写入。预览时读取全树，在写前复查并把整棵树保存到扩展本地存储。每次创建前与批次结束后都检查当前书签树，检测到并发编辑就停止。重复检查同一包，未变更时不再写入。写入数量为零时不会生成新文件夹或备份。
 - 账号同步可能把新增内容分发至其他设备。保存前看清预览中显示的本机或账号状态。不要在写入中途关页。浏览器书签与本地存储没有跨接口事务。若中断或容量不足，不要清除扩展数据后重试。保留新增目录和备份核对。
 
-### 3　Safari 接收
+### 3　Safari 默认增量接收
 
 - Safari 的不同[用户场景共享书签](https://support.apple.com/zh-cn/105100)。不能用另一个场景隔离真实写入。[当前 WebExtensions 兼容性表](https://github.com/mdn/browser-compat-data/blob/main/webextensions/api/bookmarks.json)没有 Safari 的书签接口支持。这里使用 [Apple 的导出](https://support.apple.com/zh-cn/guide/safari/ibrwebf10132/mac)和[原生导入](https://support.apple.com/zh-cn/guide/safari/ibrw9ffa6d10/mac)，不读写 Safari 私有数据库。
 - 在「文件」中导出最新浏览数据，仅勾选书签。若 macOS 要求鉴定，在 Mac 上用 Touch ID 或本机密码确认，等 ZIP 出现在目标目录后再继续。部分 Safari 版本的导出面板会把文件夹也计入总数，预览则单独统计网址条目。导出后不要继续编辑。双击 [Safari增量助手.command](../Safari增量助手.command) 或运行 `node mac/safari-guide.mjs`，按提示拖入刚才的 `.bbx` 和 Safari 的书签 ZIP / HTML，按回车。ZIP 中只允许一份书签 HTML，可附带同目录同名的 macOS AppleDouble 元数据。助手核对元数据的文件名、大小和格式，完整性检查通过后只解析书签。密码、历史等其他类别仍会使整包被拒绝。按 [Apple 的格式说明](https://developer.apple.com/documentation/safariservices/importing-data-exported-from-safari) 排除带系统标识的阅读列表。
@@ -62,7 +62,51 @@ node mac/sync.mjs publish "/本机/Edge.html" "/已创建的OneDrive专用目录
 - 再导出一次书签到新的本机文件，拖入助手。只有核对原有目录和可比较书签、批次数量、路径、名称、网址及新增份数都符合预期后才记账。下次打开助手会先处理尚未核验的批次。核验失败请保留现场，检查是否导入完成或同时发生了外部编辑，仅重新导出核对。**切勿再次导入旧文件。**
 - 原生导入本身是追加操作。程序能阻止未核验时重复生成和已核验后的重复计划，无法阻止在 Safari 中手工把同一文件导入两次。原生导出缺少稳定 ID，无法区分两个同名兄弟文件夹之间的互换，也不核验顺序、图标、访问时间及被过滤的网址内容。导出后到导入前的实时改动只能通过新导出来检查。导出时间超过 15 分钟、快照被改动或本机历史不一致时重新预览。
 
-## 变更判定
+## Chrome 单次整库替换
+
+**目标是让 Chrome 书签栏与 Edge 收藏夹栏一致，并清空「其他书签」和「移动书签」中的普通内容。** 系统目录保留，原书签和文件夹会重建，内部 ID 与创建时间会变。Google 账号同步可能将移除操作传到其他设备。先排除回传到 Edge 的途径，操作期间不要编辑书签。
+
+1. 在 Chrome 扩展中选好密钥、范围和最新快照，勾选「仅本次用 Edge 替换 Chrome 的全部普通书签」。选择同批次的 **Edge 原生 HTML** 和 **替换前 Chrome 原生 HTML**，点「预览整库替换」。前者与快照比对，后者与当前 Chrome 书签树比对。已完全一致时不执行写入。
+2. 核对两端独有的网址数量、移除与重建明细、账号同步状态。若目标有受管目录、多个同类系统目录、不同同步状态，或原生导出无法证明完整内容（例如非空的移动书签），流程会停止。来源为空、含重复网址或有无法安全复制的条目也会停止。**不要编辑导出文件来绕过核对。**
+3. 确认风险后勾选备份声明，按页面提示输入含本次数量的确认文字，在预览后 15 分钟内点「备份并替换全部 Chrome 书签」。扩展会重新核对快照、两份导出和实时书签树，将整树保存到扩展本地存储并回读验证。
+4. 扩展先在书签栏末尾创建全部新内容，整树核对通过后才按原始 ID 逐项移除旧书签及已空文件夹。每次修改前重读全树，最终核对名称、网址、层级及顺序。成功后恢复仅新增模式。建议下载 [加密备份](#备份与恢复)，等待浏览器同步后再次预览，结果应显示已完全一致。
+
+[Chrome 书签接口](https://developer.chrome.com/docs/extensions/reference/api/bookmarks)的各次修改独立生效。中断时新旧内容可能暂时并存，部分旧项可能已移除。保留页面、本地记录和两份原始导出，先核对当前状态。**不要清空扩展数据、卸载重装或重复执行。**
+
+## Safari 临时扩展与整库核验
+
+Safari 扩展只核对文件、生成明文 HTML，不直接读取、删除或写入 Safari 书签。Safari 的导入是追加操作。**整库迁移包含手动整理步骤**，iCloud 可能把改动同步至其他设备。只需要补齐新网址时，请使用前面的 Safari 增量助手。
+
+1. 在 Safari「设置 → 高级」显示网页开发者功能，再到「开发者 → 添加临时扩展」，按系统提示鉴定并选择 [safari-extension](../safari-extension/)。在扩展列表确认已启用。[Apple 的临时安装说明](https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension)规定，退出 Safari 或经过 24 小时就会移除临时扩展。此构建不包含长期安装用的签名 App。验证时 Safari 会启用「允许未签名的扩展」，退出 Safari 后此开关重置。
+2. 打开 Safari「设置 → 扩展 → 书签桥 · Safari → 设置」进入核对页，也可以尝试工具栏的「打开核对页」。选同一批次的 `Mac.key`、`Edge-scope.json`、`.bbx` 和 **Edge 原始 HTML**。点「核对四个文件」，检查快照时间、数量和收藏夹栏顺序，再下载 `Safari-Edge-时间戳.html` 到本机私人目录。此时尚未导入。
+3. 从 Safari [导出仅书签 ZIP](https://support.apple.com/zh-cn/guide/safari/ibrwebf10132/mac)。命令行使用本机工作目录中的同一密钥和范围，复制并回读原始备份，生成本地预览。以下路径均为示例，逐步操作，每步先检查输出。
+
+```sh
+node mac/safari-mirror.mjs prepare "/OneDrive专用目录/Edge.bbx" "/本机/Safari导入前.zip" "/本机/Edge.html"
+```
+
+4. 打开返回的 `preview` 核对 Safari 独有书签、旧树与目标树。保留 `backup`，记下 `dir` 作为下方批次目录。若 `identical` 为真就停止。确认迁移后，在导出和预览均未超过 15 分钟时执行下方命令。工具会逐字节比对扩展生成的 HTML，并锁定此批次。
+
+```sh
+node mac/safari-mirror.mjs issue "/本机/批次目录" "/本机/Safari-Edge-时间戳.html"
+```
+
+5. 只将返回的 `file`（批次内的 `Safari-import.html`）通过 Safari [从文件或文件夹导入浏览数据](https://support.apple.com/zh-cn/guide/safari/ibrw9ffa6d10/mac) **导入一次**。不要同时导入扩展下载的副本。保留所有旧书签，立即从 Safari 重新导出同格式的新文件，核验暂存目录。
+
+```sh
+node mac/safari-mirror.mjs staged "/本机/批次目录" "/本机/Safari暂存后.zip"
+```
+
+6. `staged` 要求原树及顺序完整，且仅多出一个名称独立、内容与 Edge 完全一致的顶层目录。**仅在 `ok` 为真且已核实备份后才能手动整理。** 保留原有系统目录和阅读列表，将新目录内的项目按原顺序放入「个人收藏」，核对后移除本次确认替换的旧内容和空的导入外层目录。若原有「书签菜单」，保留为空。导入结构不符合预期时，保留现场，切勿重复导入或先清空旧库。
+7. 整理后重新导出，再执行最终核验。两次重新导出的文件都须在签发后生成，核验时各自不超过 15 分钟。
+
+```sh
+node mac/safari-mirror.mjs verify "/本机/批次目录" "/本机/Safari整理后.zip"
+```
+
+最终核验逐层检查名称、网址、顺序和空目录。只有 `ok` 为真且 `locked` 为假才算完成。无法识别「个人收藏」系统目录时只接受与目标直接一致的顶层结构。核验未通过时仅重新导出核对，勿混用增量助手。CLI 也支持省略 `issue` 的第二个参数，由本机按快照生成导入文件。两条路径都需使用 Safari 菜单完成实际导入。
+
+## 默认增量模式的变更判定
 
 | 发生的情况 | 本版的处理 |
 | --- | --- |
@@ -84,7 +128,7 @@ node mac/sync.mjs restore "/本机/Chrome-备份.bbk"
 
 Safari 与原生流程保留 `before` 和 `after` 备份，核验成功后将导入文件改名为 `已核验.imported`。需要恢复时先从原始备份中核对缺失项。可以在独立的 macOS 用户、没有 iCloud 同步的 Safari 中打开副本。不要直接把完整备份再次导入原库。恢复不撤销已通过账号同步的远程变化，不恢复节点 ID 或自动删除新增项。
 
-## 不安装扩展的核对及原生导入工具
+## 不安装扩展的增量核对及原生导入工具
 
 ```sh
 node mac/sync.mjs inspect Chrome "/本机/Edge.html" "/本机/Chrome.html"
@@ -103,6 +147,7 @@ node mac/sync.mjs verify "/同一批次目录" "/本机/Safari导入后.zip"
 
 ## 测试和验收边界
 
-- 在项目根目录运行 `node build.mjs` 和 `node --test`。测试用合成数据、隔离临时目录和浏览器接口模拟器。测试包含密文往返与损坏、Safari ZIP 和 HTML、导出过期、预览过期、写入中断、并发变化、回放、缺失项、恢复和交互助手。
+- 在项目根目录运行 `node build.mjs` 生成 Edge 和 Chrome 的 `mac-extension/`，再运行 `node build-safari.mjs` 生成 `safari-extension/`。重新加载扩展后测试。运行 `node --test` 使用合成数据、隔离临时目录和浏览器接口模拟器，不触碰日常书签。
+- 整库复测应另设未登录配置，Safari 使用未启用 iCloud 的独立 macOS 用户。以同名异址、嵌套空目录和目标独有条目核对替换前后差异。预览后编辑目标、备份损坏、暂存目录不完整时应停止。成功后重复预览不再生成写入。模拟测试不能验证账号同步的最终结果。
 - 浏览器复测需使用全新、未登录、未启用同步或 Floccus 的临时 Edge 与 Chrome 配置。在 Edge 收藏夹栏中建立隔离文件夹，按上文配置范围，在其中建三层目录、一个独有网址、两个同址项和一个 Chrome 已有网址。检查只新增独有网址，再次导入新增为零。修改来源网址并保持名称，另加独有网址，下一版应报告冲突并只新增另一项。查看写前备份。用错密钥、旧包、范围不符、在预览后添加目标书签都应阻止写入。另建同名但内容不同的入口，绑定其中一个后交换位置，并添加新顶层项，确认快照只包含原先选中的节点。
 - 本机使用正式版 Edge 159、Chrome 159 和 OneDrive 专用测试子目录完成两轮合成联调。另用匿名替换的目录结构验证增量导入，重放新增 0 条。已通过 macOS 上 Safari 的原生菜单导出仅书签 ZIP 并用 0.4.1 读取，与面板总数核对一致。Safari 导入与重导出核验已在内存中模拟，未在日常 Safari 导入合成数据。真实浏览器配置的原生同步、Floccus 回流、手机及第二台电脑仍待验证。

@@ -16,3 +16,11 @@ summary{cursor:pointer;font-weight:600}
 #included{margin:16px 0;padding:12px 15px 12px 38px;columns:2;column-gap:36px;background:#f5f8f6;border-radius:10px;line-height:1.9;font-size:14px}
 #included li{break-inside:avoid;overflow-wrap:anywhere}
 @media(max-width:700px){#included{columns:1}}
+#proof,#mirrorDecision{border:1px solid #ebc3aa;background:#fffbf7;border-radius:12px;padding:18px;margin-top:16px}
+#proof label{display:block;margin-top:16px}
+#proof input{width:100%}
+#mirrorDecision .ack{margin-top:0}
+#phraseLabel{display:block;margin-bottom:8px}
+#phrase{display:inline-block;width:220px;height:44px;background:#fff;border:1px solid #bea698;border-radius:8px;padding:10px;font:inherit;margin-right:12px;margin-bottom:10px}
+#replace{background:#9c3c20}
+#rows tr.remove td:first-child{color:#993918}

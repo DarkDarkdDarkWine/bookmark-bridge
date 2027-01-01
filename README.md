@@ -1,14 +1,24 @@
-# 书签桥 · Mac 0.5.0
+# 书签桥 · Mac 0.6.0
 
-**Edge 通过 OneDrive 发布加密快照。Chrome 预览后追加，Safari 通过本机助手生成单次增量。** 两个接收端各自保留既有内容，暂缓冲突，不传播删除。首轮请先备份，并检查 Floccus 等工具不会把接收目录传回 Edge。
+手机和 Mac 上的 Edge 继续用微软同步。桌面 Edge 发布加密快照，OneDrive 只传递 `.bbx` 文件。**日常同步默认仅新增，保留目标内容，暂缓冲突，不传播删除。** 手机无需安装插件。
 
-[三浏览器操作与测试指南](docs/mac-sync.md)　[Mac 扩展目录](mac-extension/)　[Safari 增量助手](Safari增量助手.command)　[Chrome 预览截图](docs/mac-sync.png)
+| 浏览器 | 安装与使用 |
+| --- | --- |
+| Edge | 加载 [mac-extension](mac-extension/)，[指定收藏夹栏入口](docs/mac-sync.md#指定哪些收藏有效)后核对并发布。 |
+| Chrome | 加载同一目录，默认预览后追加。0.6.0 新增[单次整库替换](docs/mac-sync.md#chrome-单次整库替换)，需要两份原生导出、写前备份和单独确认。 |
+| Safari | 日常使用 [Safari 增量助手](Safari增量助手.command)。[临时扩展](safari-extension/)可核对 Edge 文件并生成整库 HTML。[导入与整理](docs/mac-sync.md#safari-临时扩展与整库核验)仍需在 Safari 中完成。 |
 
-0.5.0 通过本机 `Edge-scope.json` 限定收藏夹栏的发布范围，首次使用请先[指定有效入口](docs/mac-sync.md#指定哪些收藏有效)。原有收藏保持不变，旧版全库快照不会被当作新版增量导入。
+**整库替换会移除目标端独有的书签，账号同步可能把变更传到其他设备。** 先保留三端原始导出，排查 Floccus 等工具的回传路径。密钥、范围文件、明文导出和备份留在本机私人目录。Safari 原生导入会追加，请勿重复导入。
 
-0.4.1 修复了 macOS 导出 Safari 书签时，压缩包内的 Finder 元数据被误认为第二份书签的问题。已有的仅书签 ZIP 可以直接使用，无需手动解压。
+[三浏览器配置、备份与恢复指南](docs/mac-sync.md)　[Chrome 增量预览截图](docs/mac-sync.png)
 
-Mac 接入版和原来的隔离测试版使用不同的目录、格式和本地记录。本机范围、密钥和加密备份只能由本机用户保管，发行包不包含这些文件。Safari 的真实菜单导入与账号同步仍需实机核验。
+从源码构建时，在项目根目录使用 Node.js 22 或更高版本。Safari ZIP 处理另需 Python 3。无需安装第三方依赖。
+
+```sh
+node build.mjs          # Edge、Chrome 及只读工具
+node build-safari.mjs   # Safari 临时扩展
+node --test
+```
 
 ---
 
@@ -39,7 +49,7 @@ Mac 接入版和原来的隔离测试版使用不同的目录、格式和本地�
 - [各平台能力与参考资料](docs/platforms.md) 区分桌面、手机、Safari 和 Firefox。
 - [初始化界面](docs/setup.png)　[变更预览实测截图](docs/preview.png)　[扩展目录](extension/)
 
-## 最快验证，不打开浏览器
+### 最快验证，不打开浏览器
 
 在本目录用 Node.js 22 或更高版本执行。只读合成文件，目标和备份都在内存中。
 
@@ -50,7 +60,7 @@ node --test
 
 演示依次验证首次写入 7 项、重放 0 次写入、更新时保留来源已缺失项、双方修改时保留本地标题、恢复独立副本。自动测试另覆盖过期预览、换源、同版异文、写入中断、大小限制等。无需运行 `npm install`。
 
-## 用浏览器试用隔离写入版
+### 用浏览器试用隔离写入版
 
 1. **使用全新的本地配置文件。** 不登录、不从其他浏览器导入、不启用同步、不装 Floccus。不要在日常浏览器配置里加载本扩展，也不要改动手机、微软同步或已有 Floccus 的设置。接收端单独试用只需一个新配置，端到端测试需要两个。
 2. 在测试配置打开 `edge://extensions` 或 `chrome://extensions`，开启开发人员模式，选择「加载解压缩的扩展」，选本目录的 **`extension/`**，里面应直接看到 `manifest.json`。参考 [Edge 本地安装说明](https://learn.microsoft.com/en-us/microsoft-edge/extensions-chromium/getting-started/part1-simple-extension?tabs=v3) 和 [Chrome 本地安装说明](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world)。
@@ -59,7 +69,7 @@ node --test
 
 需要较新的桌面 Chromium 内核并提供 `folderType` 与 `syncing` 字段，Chrome 自 134 起提供。若检测到原生账号同步、字段缺失或无法唯一确认本地目录，扩展会停止。可用两个未登录的 Chrome 测试配置模拟两端。不要为通过检测而关闭日常账号的同步。[字段说明](https://developer.chrome.com/docs/extensions/reference/api/bookmarks)
 
-### A. 只装接收端，复现所有主要情形
+#### A. 只装接收端，复现所有主要情形
 
 选择「接收书签」。点「选择 JSON 快照」，依次使用 [v1](fixtures/v1.json)、[v2](fixtures/v2.json)、[v3](fixtures/v3.json)。文件选择只生成预览，关闭页面即可放弃。检查后按按钮确认。
 
@@ -72,7 +82,7 @@ node --test
 | 重选 v1 | 拒绝旧版本，接收目录不变。 |
 | 在「备份与恢复」预览写入 v2 前的 7 项备份 | 可下载 JSON 或确认恢复到新文件夹。副本里是旧地图，原接收目录仍有本地备注。 |
 
-### B. 两个配置，验证端到端传递
+#### B. 两个配置，验证端到端传递
 
 1. 第一个配置选「发布书签」。扩展会创建「书签桥 · 来源测试」及同一组合成数据。查看树形预览后点「导出 JSON 快照」。另可点「下载只读网页」并用 Safari 打开文件，浏览目录和链接。
 2. 同机测试直接选择下载的 JSON。若测试 OneDrive 定时检查，请改用[专用快照包](docs/onedrive.md)。文件完整同步后，在第二个配置选「接收书签」，选择快照并核对。备份和浏览器配置不要放进交换目录。
@@ -80,14 +90,14 @@ node --test
 4. 加测过期预览。在接收端打开有变更的预览，再向接收测试目录手工添加一条示例，点确认应拒绝旧预览。重新选文件核对。
 5. 加测隔离。可在接收测试目录外另建同名同网址的合成收藏，导入后它仍在原处。仅移走测试目录中的一条已映射示例时，后续版本应报告冲突，不重建它。
 
-## 备份与停止
+### 备份与停止
 
 - 每批实际同步写入前，扩展把**接收测试目录**的内容备份到本配置的 `chrome.storage.local`。首次备份通常为空。这里没有全库备份，也不会恢复映射、回滚版本或撤销目录外的操作。确认版本但没有书签变更时不生成备份。
 - 「备份与恢复」可预览、下载，或从文件预览。确认恢复后在系统目录下新建「书签桥 · 恢复 〈备份 ID〉」，不合并、不替换、不自动删除。相同名称仍在时拒绝再次创建。空备份不写任何内容。
 - 操作期间不要编辑测试目录或关闭页面。中断后可能已有部分内容，扩展会锁定后续同步。保留现场，下载写前备份，用新的临时接收配置恢复副本核对。不要在原配置里清空状态后重试。若初始化或恢复中断，也请保留已有目录，换临时配置测试。
 - 退出测试只需关闭扩展页。移除扩展会丢失本地状态和备份，已创建的书签仍保留。先下载要保留的备份，勿在日常配置做清理。[Chrome 存储说明](https://developer.chrome.com/docs/extensions/reference/api/storage)
 
-## 复现与测试范围
+### 复现与测试范围
 
 发行包已包含生成的只读扩展和独立 HTML。开发时如修改核对页面，请先运行 `node build.mjs` 从 extension 中的白名单文件重新生成二者，然后运行 `node --test` 和 `node demo.mjs`。不需要第三方包。
 

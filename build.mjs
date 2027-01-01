@@ -35,14 +35,14 @@ await writeFile('只读对比.html', standalone);
 
 // Mac 接入版独立打包，隔离测试扩展、只读版均不引入真实写入逻辑。
 await mkdir('mac-extension', {recursive:true});
-for (const name of ['open.js','app.css','audit-data.mjs','compare.mjs']) {
+for (const name of ['open.js','app.css','audit-data.mjs','compare.mjs','audit-html.mjs']) {
   await copyFile('extension/'+name,'mac-extension/'+name);
 }
-for (const name of ['app.html','app.mjs','mac.css','native.mjs','scope.mjs','live-scope.mjs','packet.mjs','plan.mjs','receiver.mjs']) {
+for (const name of ['app.html','app.mjs','mac.css','native.mjs','scope.mjs','live-scope.mjs','packet.mjs','plan.mjs','receiver.mjs','mirror.mjs','mirror-proof.mjs']) {
   await copyFile('mac/'+name,'mac-extension/'+name);
 }
 await writeFile('mac-extension/manifest.json',JSON.stringify({
-  ...manifest, name:'书签桥 · Mac',version:'0.5.0',permissions:['bookmarks','storage'],
-  description:'Edge 加密发布，Chrome 预览并仅新增独立批次。不会删除、移动或覆盖已有书签。',
+  ...manifest, name:'书签桥 · Mac',version:'0.6.0',permissions:['bookmarks','storage'],
+  description:'Edge 加密发布。Chrome 默认仅新增，可单次选择经备份、预览和确认的整库替换。',
   options_page:'app.html',action:{default_title:'打开 Mac 书签桥'}
 },null,2)+'\n');
