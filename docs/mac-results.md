@@ -29,5 +29,5 @@
    ```sh
    node report.mjs "/路径/Edge导出.html" "/路径/Chrome导出.html" "/路径/私人空文件夹"
    ```
-2. 仅在未登录的独立临时配置执行 [README](../README.md) 中的 A、B 两组写入测试。每组使用独立的接收配置。目录交接按 [Mac 指南](mac.md) 的 C 操作。
+2. 仅在未登录的独立临时配置执行 [旧版隔离测试](legacy.md#用浏览器试用隔离写入版) 中的 A、B 两组写入测试。每组使用独立的接收配置。目录交接按 [Mac 指南](mac.md) 的 C 操作。
 3. 运行 `node build.mjs`、`node --test` 和 `node demo.mjs`。测试只读合成数据，绝不扫描本机账户。
