@@ -11,7 +11,7 @@ const root = new URL('../',import.meta.url);
 const hosts = ['https://login.microsoftonline.com','https://graph.microsoft.com',
   'https://*.files.1drv.com','https://*.storage.live.com','https://*.livefilestore.com',
   'https://my.microsoftpersonalcontent.com'];
-const code = ['index.html','app.js','style.css','background.js','client.mjs',
+const code = ['index.html','bridge.svg','app.js','style.css','background.js','client.mjs',
   'graph.mjs','store.mjs','engine.mjs','records.mjs','audit-html.mjs'];
 
 test('云同步构建仅含前端、后台和指定模块，两个浏览器包使用相同来源和最小权限', async t => {

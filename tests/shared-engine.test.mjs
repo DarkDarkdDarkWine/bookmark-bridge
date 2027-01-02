@@ -61,6 +61,8 @@ test('并发创建同一目录仍能挂接双方新增；精确重复只显示�
   assert.equal(one.tree.length,4);
   assert.equal(one.tree.at(-1).children.length,2);
   assert.equal(one.issues.length,1);
+  assert.match(one.issues[0],/同名或网址相同，已分别保留/);
+  assert.doesNotMatch(one.issues[0],/并发|冲突/);
 });
 test('同网址、同目录重名、旧预览、无效链接、过期目录都不会提交',async()=>{
   const {key,data}=await fixture();

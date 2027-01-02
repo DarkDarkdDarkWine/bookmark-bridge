@@ -13,7 +13,7 @@ test('Google 版只构建 Chromium，限定脚本站点权限、表单和本机�
   assert.deepEqual(await readdir(dir),['Chromium']);
   const folder=join(dir,'Chromium'),read=name=>readFile(join(folder,name),'utf8');
   const m=JSON.parse(await read('manifest.json'));
-  assert.equal(m.version,'0.11.0');
+  assert.equal(m.version,'0.12.0');
   assert.equal(m.name,'书签桥 · Google Drive');
   assert.deepEqual(m.permissions,['storage','alarms','bookmarks']);
   const hosts=['https://script.google.com','https://script.googleusercontent.com'];
@@ -22,7 +22,10 @@ test('Google 版只构建 Chromium，限定脚本站点权限、表单和本机�
   assert.deepEqual(m.background,{service_worker:'background.js',type:'module'});
   assert(!m.content_scripts&&!m.optional_permissions&&!m.externally_connectable);
   const names=await readdir(folder);
-  assert.equal(names.length,22);
+  assert.equal(names.length,23);
+  assert.ok(names.includes('bridge.svg') && !names.includes('client-core.mjs'));
+  assert.match(await read('index.html'),/核对批量变更/);
+  assert.match(await read('native-panel.js'),/确认上传本批变更/);
   assert.match(await read('background.js'),/onCreated.*onChanged.*onMoved.*onRemoved/);
   assert.match(await read('app.js'),/native-state/);
   assert.ok(!names.includes('graph.mjs')&&!names.includes('Code.gs'));

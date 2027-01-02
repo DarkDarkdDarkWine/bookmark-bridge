@@ -10,9 +10,9 @@ async function source(path) {
   if (!(await lstat(file)).isFile()) throw Error('构建输入文件无效。');
   return readFile(file);
 }
-export async function buildGoogle(output=join(root,'google-extension')) {
+export async function googleFiles() {
   const bundle=manifest({service_worker:'background.js',type:'module'});
-  bundle.version='0.11.0';
+  bundle.version='0.12.0';
   bundle.permissions.push('bookmarks');
   bundle.name='书签桥 · Google Drive';
   bundle.action.default_title='打开书签桥 · Google Drive';
@@ -21,8 +21,8 @@ export async function buildGoogle(output=join(root,'google-extension')) {
   const policy=bundle.content_security_policy;
   policy.extension_pages=policy.extension_pages.replace(/connect-src [^;]+$/,'connect-src '+sites.join(' '));
   const files=new Map([['manifest.json',JSON.stringify(bundle,null,2)+'\n']]);
-  for (const [n,file] of Object.entries(bundle.icons)) files.set(file,icon(Number(n)));
-  for (const file of ['gdrive.mjs','engine.mjs','records.mjs']) {
+  for (const [n,file] of Object.entries(bundle.icons)) files.set(file,await icon(Number(n)));
+  for (const file of ['bridge.svg','gdrive.mjs','engine.mjs','records.mjs']) {
     files.set(file,await source('shared/public/'+file));
   }
   const read=async path=>(await source(path)).toString();
@@ -53,6 +53,10 @@ export async function buildGoogle(output=join(root,'google-extension')) {
     .replace('<button id="downloadBackup"', '<button id="nativeSettings" hidden><svg class="icon"><use href="#i-sync"/></svg><span id="nativeLabel">原生书签设置</span></button>\n      <button id="downloadBackup"')
     .replaceAll('浏览器原生书签保持不变。','原生书签需在连接后单独启用。')
     .replace('</body>',await read('google/native-panel.html')+'</body>'));
+  return files;
+}
+export async function buildGoogle(output=join(root,'google-extension')) {
+  const files=await googleFiles();
   await directory(output);
   for (const entry of await readdir(output,{withFileTypes:true})) {
     if (!entry.isDirectory()||entry.name!=='Chromium') throw Error('发现多余构建目录或文件。');

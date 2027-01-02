@@ -30,6 +30,15 @@ function confirmTask(action,value,label,message) {
   $('nativeConfirm').textContent=label;
   $('nativeConfirm').hidden=false;
 }
+function reviewMessage({direction,count,addedCount,titles,addedTitles}) {
+  const upload=direction==='upload';
+  const lines=[(upload?'本机 → Google Drive 和其他设备':'Google Drive → 本机')+
+    '。新增 '+addedCount+' 项，移除 '+count+' 项。'];
+  if(upload&&addedCount)lines.push('请确认浏览器自动同步带来的收藏也可以上传。写前备份不包含本批新增项。');
+  if(count)lines.push('',upload?'将移入插件回收站并从其他设备移除':'将从本机移除，可在插件回收站恢复',titles.join('\n'));
+  if(addedCount)lines.push('',upload?'将上传到 Google Drive':'将添加到本机',addedTitles.join('\n'));
+  return lines.join('\n');
+}
 async function act(action,value) {
   if(working)return;
   reset();
@@ -43,8 +52,7 @@ async function act(action,value) {
       if(result.blocked)summary.textContent=result.info;
       else confirmTask('activate',result.token,'确认启用双向同步',result.info);
     }else if(action==='review'){
-      confirmTask('approve',result.token,'确认本批移除',(result.direction==='upload'?'将从其他设备移入回收站':'将从本机移除，云端保留可恢复记录')+
-        '，共 '+result.count+' 项。\n'+result.titles.join('\n'));
+      confirmTask('approve',result.token,result.direction==='upload'?'确认上传本批变更':'确认写入本机',reviewMessage(result));
     }else if(action==='test')note.textContent=result;
     else if(action==='backup'){
       const link=document.createElement('a');

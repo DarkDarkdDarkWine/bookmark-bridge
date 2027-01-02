@@ -1,0 +1,40 @@
+name: Google Drive
+on:
+  push:
+    branches: [main, 'release/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  script:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Extension, script and native bookmarks
+        run: node --test "tests/google-build.test.mjs" "tests/google-client.test.mjs" "tests/google-script.test.mjs" "tests/native-*.test.mjs" "tests/shared-engine.test.mjs"
+      - name: Migration with POSIX directory permissions
+        if: runner.os == 'macOS'
+        run: node --test tests/google-migrate.test.mjs
+      - name: Build and verify GitHub packages
+        run: python3 tools/package-google.py
+      - name: Install isolated Chromium
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.61.1
+          node node_modules/playwright/cli.js install --no-shell chromium
+      - name: Pair two test profiles and upgrade from v0.11.0
+        run: node tools/check-google-sync.mjs --upgrade
