@@ -63,7 +63,9 @@ test('联网包限定到单一 Drive 应用权限，去除旧脚本、账户配�
   const html=await readFile(join(dir,'index.html'),'utf8');
   const ids=Array.from(html.matchAll(/\bid="([^"]+)"/g),m=>m[1]);
   assert.equal(new Set(ids).size,ids.length);
-  for(const key of ['connect','proceed','demo','nativeSettings','reauth','backupFile','forget'])assert(ids.includes(key));
+  for(const key of ['connect','proceed','demo','nativeSettings','reauth','backupFile','forget',
+    'withdrawConsent','withdrawSetup','withdrawn','renewConsent','clearWithdrawn','googleConnections'])assert(ids.includes(key));
+  assert.match(html,/href="https:\/\/myaccount\.google\.com\/connections"/);
   assert.doesNotMatch(html,/id="(pair|key|clientId|seed|sandbox)"/);
   await writeFile(join(dir,'extra.txt'),'test');
   await assert.rejects(buildStore(dir,{clientId}),/未知文件/);

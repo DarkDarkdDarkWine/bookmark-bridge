@@ -1,8 +1,15 @@
-    <form id="setupForm">
+    <section id="withdrawn" hidden>
+      <p>此浏览器已停止读取、解密和同步书签。其他浏览器和 Google 账号授权不受影响。</p>
+      <p id="withdrawnNote"></p>
+      <button id="renewConsent" type="button" class="primary">重新同意本机处理</button>
+      <button id="clearWithdrawn" type="button" class="secondary">清除本机数据</button>
+      <a id="googleConnections" href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer">管理 Google 账号授权（在新标签页打开）</a>
+    </section>
+    <form id="setupForm" hidden>
       <p id="offlineInfo" hidden>当前是离线预览版。你可以用示例书签试试分组、搜索和恢复。</p>
       <div id="onlineInfo" hidden>
         <p>授权后会读取邮箱、账号标识和 Drive 应用专属目录。新建库时会读取本机书签供预览。确认后，书签名称、完整网址、目录、顺序和变更记录将同步到你的 Drive。</p>
-        <p>恢复密钥也保存在同一目录，无需另设密码。启用原生同步后，修改与删除会传到其他设备。</p>
+        <p>恢复密钥也保存在同一目录，无需另设密码。启用原生同步后，修改与删除会传到其他设备。可随时选择「撤回本机同意」停止处理。</p>
         <button id="connect" class="primary" type="submit">连接 Google Drive</button>
       </div>
       <button id="demo" class="secondary" type="button">试用示例</button>
@@ -14,4 +21,5 @@
       <button type="button" id="proceed" class="primary">确认连接</button>
       <button type="button" id="cancelSetup" class="secondary">取消</button>
     </section>
+    <button id="withdrawSetup" class="secondary" type="button" hidden>撤回本机同意</button>
     <p><a href="privacy.html" target="_blank" rel="noopener">隐私与数据删除</a></p>

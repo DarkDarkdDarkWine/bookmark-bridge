@@ -75,7 +75,7 @@ async function fixture(t) {
     assert.equal(options.headers.get('authorization'),'Bearer synthetic-access');
     assert.equal(options.credentials,'omit');
     assert.equal(options.redirect,'error');
-    if(sim.limited)return sim.limited();
+    if(sim.limited)return sim.limited(target,options);
     if(sim.offline)throw TypeError('offline');
     if(sim.expired)return new Response(null,{status:401});
     if(url.pathname==='/drive/v3/about') {
@@ -566,4 +566,171 @@ test('暂停与后台任务按同一把锁串行，暂停后排队的同步不�
   assert.ok((await queued).paused);
   assert.deepEqual(activity(sim,a),after);
   assert.equal(sim.devices.get('a').paused,true);
+});
+
+test('撤回本机同意后各入口只读停用标记，重开仍停用，重新同意只到暂停',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  await a.connect();await a.enable();
+  sim.offline=true;
+  a.local.add(second);
+  const pending=await a.client.sync();
+  assert.ok(pending.pending>0&&pending.nativeBackup);
+  const state=sim.devices.get('a'),before=activity(sim,a);
+  sim.offline=false;
+  const stopped=await a.client.withdrawConsent();
+  assert.ok(stopped.withdrawn&&stopped.clearToken&&stopped.setup);
+  assert.deepEqual(stopped.tree,[]);
+  assert.equal(state,sim.devices.get('a'));
+  // 任何读取密钥所在记录的尝试都将触发检查。只读停用标记无需接触加密库。
+  const original=sim.devices.get.bind(sim.devices);
+  let reads=0;
+  sim.devices.get=key=>{reads++;return original(key);};
+  const other=await sim.device('a',300);
+  for(const options of [{},{background:true},{event:true,background:true}]) {
+    assert.deepEqual(await other.client.sync(options),stopped);
+  }
+  const {client}=other;
+  assert.deepEqual(await client.getState(),stopped);
+  for(const run of [()=>client.setup(),()=>client.setup({demo:true}),()=>client.reauthorize(),
+    ()=>client.lock(),()=>client.preview({}),()=>client.add({}),()=>client.setPaused(false),
+    ()=>client.backup(),()=>client.exportBackup({}),()=>client.forgetLocal(true,pending.clearToken)])
+    await assert.rejects(run(),/撤回/);
+  for(const name of ['test','preview','activate','stop','review','approve','backup'])
+    await assert.rejects(other.action(name),/撤回/);
+  assert.equal(reads,0);
+  assert.equal(other.local.reads,0);
+  assert.deepEqual(activity(sim,a),before);
+  await a.select();
+  const renewed=await a.client.renewConsent(stopped.clearToken);
+  assert.ok(renewed.paused&&renewed.native&&renewed.nativeBackup);
+  assert.deepEqual(renewed.tree,pending.tree);
+  assert.equal(renewed.pending,pending.pending);
+  await a.client.sync();
+  assert.deepEqual(activity(sim,a),before);
+  assert.equal(healthy(await a.client.setPaused(false)).pending,0);
+});
+
+test('撤回中止 Drive 在途请求，排队的同步不能继续上传或重新写入状态',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  await a.connect();
+  const started=Promise.withResolvers(),state=sim.devices.get('a');
+  sim.limited=async(_target,{signal})=>{
+    started.resolve(signal);
+    return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+  };
+  const running=a.client.sync(),signal=await started.promise;
+  const queued=a.client.sync({background:true});
+  const before=activity(sim,a);
+  const rejected=assert.rejects(running,/撤回/);
+  const waiting=queued.catch(e=>e);
+  await a.client.withdrawConsent();
+  assert.ok(signal.aborted);
+  await rejected;
+  const result=await waiting;
+  assert.ok(result.withdrawn||result.message?.includes('撤回'));
+  assert.equal(state,sim.devices.get('a'));
+  assert.deepEqual(activity(sim,a),before);
+});
+
+test('撤回使原生读取的迟到结果失效，重获同意前不再启动下一步',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  await a.connect();await a.enable();
+  const started=Promise.withResolvers(),finish=Promise.withResolvers(),get=a.local.api.getTree;
+  a.local.api.getTree=async()=>{
+    const value=await get();
+    started.resolve();
+    await finish.promise;
+    return value;
+  };
+  const running=a.client.sync();
+  await started.promise;
+  const state=sim.devices.get('a'),before=activity(sim,a);
+  await a.client.withdrawConsent();
+  finish.resolve();
+  await assert.rejects(running,/撤回/);
+  assert.equal(state,sim.devices.get('a'));
+  assert.deepEqual(activity(sim,a),before);
+});
+
+test('正在解密的记录结束后不再解密下一条，停用时不导出备份',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  await a.connect();
+  await a.client.setPaused(true);
+  await a.change({parentId:'root',title:'离线记录'});
+  assert.ok(Object.keys(sim.devices.get('a').data.files).length>1);
+  const started=Promise.withResolvers(),finish=Promise.withResolvers();
+  const decrypt=crypto.subtle.decrypt.bind(crypto.subtle);
+  let calls=0;
+  t.mock.method(crypto.subtle,'decrypt',async(...args)=>{
+    calls++;
+    const bytes=await decrypt(...args);
+    started.resolve();
+    await finish.promise;
+    return bytes;
+  });
+  const active=a.client.backup();
+  await started.promise;
+  await a.client.withdrawConsent();
+  finish.resolve();
+  await assert.rejects(active,/撤回/);
+  assert.ok((await a.client.getState()).withdrawn);
+  assert.equal(calls,1);
+});
+
+test('撤回后清除需确认舍弃待传数据，旧确认失效，完成后继续停用且不动云端与原生',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  await a.connect();await a.enable();
+  await a.client.setPaused(true);
+  const edited=await a.change({parentId:'root',title:'待上传'});
+  const {client}=a,before=activity(sim,a),files=structuredClone(sim.drive.files);
+  const draft={revision:edited.revision,parentId:'root',title:'旧确认'};
+  const preview=await client.preview(draft);
+  const stale=await client.withdrawConsent();
+  const renewed=await client.renewConsent(stale.clearToken);
+  assert.equal(renewed.pending,edited.pending);
+  await assert.rejects(client.add({...draft,token:preview.token}),/预览已失效/);
+  const fresh=await client.preview(draft);
+  assert.ok((await client.add({...draft,token:fresh.token})).pending>edited.pending);
+  const current=await client.withdrawConsent();
+  await assert.rejects(client.clearWithdrawn(stale.clearToken,true),/撤回/);
+  await assert.rejects(client.renewConsent(stale.clearToken),/撤回/);
+  await assert.rejects(client.clearWithdrawn(current.clearToken),/未上传/);
+  await assert.rejects(client.clearWithdrawn(current.clearToken,'true'),/未上传/);
+  assert.ok(sim.devices.get('a').data);
+  const cleared=await client.clearWithdrawn(current.clearToken,true);
+  assert.ok(cleared.withdrawn&&cleared.cleared);
+  assert.deepEqual(Object.keys(sim.devices.get('a')),['tag']);
+  assert.deepEqual(await client.getState(),cleared);
+  assert.ok((await client.renewConsent(cleared.clearToken)).setup);
+  assert.deepEqual(sim.drive.files,files);
+  assert.deepEqual(plain(a.local.bar.children),[first]);
+  assert.deepEqual(activity(sim,a),before);
+});
+
+test('撤回后重新同意也不能继续之前的建库确认',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  const preview=await a.client.setup(),before=activity(sim,a);
+  const stopped=await a.client.withdrawConsent();
+  assert.ok((await a.client.renewConsent(stopped.clearToken)).setup);
+  await assert.rejects(preview.complete(),/撤回/);
+  assert.deepEqual(activity(sim,a),before);
+  assert.equal(sim.writes(),0);
+});
+
+test('断开后撤回再同意仍需手工连接，原有清缓存入口继续可用',async t=>{
+  const sim=await fixture(t),a=await sim.device('a',100);
+  a.local.add(first);
+  await a.connect();
+  await a.client.lock();
+  const before=activity(sim,a),stopped=await a.client.withdrawConsent();
+  const renewed=await a.client.renewConsent(stopped.clearToken);
+  assert.ok(renewed.locked&&renewed.setup&&!renewed.paused);
+  assert.ok(!(await a.client.forgetLocal(false,renewed.clearToken)).locked);
+  assert.deepEqual(activity(sim,a),before);
 });

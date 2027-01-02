@@ -1,4 +1,14 @@
 function setupMode() {
+  $('withdrawn').hidden=!state.withdrawn;
+  $('withdrawSetup').hidden=!!state.withdrawn||!state.locked;
+  if(state.withdrawn){
+    $('gateTitle').textContent='已撤回本机同意';
+    $('gateNote').textContent=state.cleared?'本机缓存和关联已清除。':'已保留本机缓存和待传改动。';
+    $('withdrawnNote').textContent=state.cleared?'如需再次使用，请重新同意并连接。':
+      '重新同意后可以查看和备份本机收藏。已连接的库保持暂停，须另行恢复同步。';
+    $('clearWithdrawn').hidden=!!state.cleared;
+    return;
+  }
   const online=chrome.runtime.getManifest().permissions.includes('identity');
   if(!online)$('gateTitle').textContent='试用书签桥';
   $('onlineInfo').hidden=!online;
@@ -7,10 +17,36 @@ function setupMode() {
   $('forget').hidden=!state.locked;
   $('gateNote').textContent=state.locked?'本机保留了加密缓存，请连接原 Google 账号。':'通过 Google Drive 同步浏览器书签。';
 }
+// 重新加载以便各标签页一起丢弃旧的预览、编辑草稿、授权会话和已解密的列表。
+onConsentChange(()=>{
+  generation++;
+  document.body.hidden=true;
+  location.reload();
+});
+async function withdraw(){
+  if(!confirm('撤回此浏览器的同意？所有书签桥页面将关闭预览并停止处理书签。已保存的本机数据会保留，未保存的编辑会丢失。已发出的操作可能完成。Google 账号授权和其他设备不受影响。'))return;
+  try {await withdrawConsent();}
+  catch(e){if(ready())toast(e.message);else note('gateError',e.message);}
+}
+$('withdrawConsent').onclick=$('withdrawSetup').onclick=withdraw;
+$('renewConsent').onclick=async()=>{
+  const token=state.clearToken;
+  if(!confirm('同意书签桥重新读取和解密本机缓存，用于查看、编辑和备份？已连接的库仍会暂停。另行恢复同步后，书签、完整网址和删除记录会与 Google Drive 同步。'))return;
+  try {await renewConsent(token);}
+  catch(e){note('gateError',e.message);}
+};
+$('clearWithdrawn').onclick=async()=>{
+  const token=state.clearToken;
+  if(!confirm('清除本机缓存、授权记录、关联和写前备份？原生书签、Drive 数据和 Google 账号授权会保留。若要先备份，请取消并重新同意本机处理。'))return;
+  if(!confirm('目前已停止读取缓存，无法核对待传数量。清除会永久舍弃所有未上传的本机改动，确定继续？'))return;
+  try {await clearWithdrawn(token,true);}
+  catch(e){note('gateError',e.message);}
+};
 async function connect(demo) {
   if(authorizing)return;
   generation++;
   authorizing=true;
+  $('withdrawSetup').hidden=demo;
   $('setupForm').inert=true;
   $('retry').hidden=true;
   note('gateError');
@@ -41,6 +77,7 @@ async function connect(demo) {
     note('gateError',/^[一-鿿]/u.test(e.message)?e.message:'未能完成连接，请重新核对。');
   }finally{
     $('auth').hidden=true;
+    $('withdrawSetup').hidden=true;
     note('seedSummary');
     $('setupForm').inert=false;
     $('setupForm').hidden=false;
@@ -59,6 +96,7 @@ $('forget').onclick=async()=>{
 };
 function renderConnection(){
   const paused=!!state.paused;
+  $('withdrawConsent').hidden=!!state.demo;
   $('pause').hidden=$('restoreFile').hidden=!!state.demo;
   $('pauseLabel').textContent=paused?'恢复同步':'暂停同步';
   $('clearLocal').hidden=!paused;

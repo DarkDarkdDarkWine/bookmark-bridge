@@ -10,7 +10,12 @@ import {buildCloud} from '../build-cloud.mjs';
 export function simulation(t) {
   const oldFetch=globalThis.fetch,devices=new Map(),cloud=new Map(),stats={writes:0,requests:0};
   let device='edge',last=Promise.resolve(),offline=false;
-  const locks={request:(_name,fn)=>{last=last.catch(()=>{}).then(fn);return last;}};
+  const markers=new Map();
+  let changes=Promise.resolve();
+  const locks={request:(name,fn)=>{
+    if(name==='bookmark-bridge-direct-consent')return changes=changes.catch(()=>{}).then(fn);
+    return last=last.catch(()=>{}).then(fn);
+  }};
   const previousLocks=Object.getOwnPropertyDescriptor(navigator,'locks');
   const previousDb=Object.getOwnPropertyDescriptor(globalThis,'indexedDB');
   Object.defineProperty(navigator,'locks',{configurable:true,value:locks});
@@ -18,8 +23,8 @@ export function simulation(t) {
     const label=device;
     const r={result:{close(){},transaction(){
       const tx={objectStore(){return {
-        get(){return {result:structuredClone(devices.get(label))};},
-        put(value){devices.set(label,structuredClone(value));return {result:'state'};}
+        get(key){return {result:structuredClone((key==='consent'?markers:devices).get(label))};},
+        put(value,key){(key==='consent'?markers:devices).set(label,structuredClone(value));return {result:key};}
       };}};
       queueMicrotask(()=>tx.oncomplete());
       return tx;

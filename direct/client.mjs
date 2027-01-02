@@ -1,5 +1,7 @@
 import {createRuntime,change,demoTree,isReady,pendingCount} from './client-core.mjs';
-import {empty,readStore,writeStore,exclusive,initialFiles,readBackup} from './store.mjs';
+import {empty,exclusive,initialFiles,readBackup} from './store.mjs';
+import {withConsent,clearWithdrawn as discardLocal,renewConsent as renew} from './consent.mjs';
+export {onConsentChange,withdrawConsent} from './consent.mjs';
 import {check,digest,importKey,materialize} from './engine.mjs';
 import {syncDrive,prepareFirst} from './compact.mjs';
 import {initialNative} from './native.mjs';
@@ -19,11 +21,36 @@ async function openVerified(session,s) {
     return remote;
   } finally {vault?.key.fill(0);}
 }
-async function driveFor(s) {
-  return openVerified(await access.authorize(false,s),s);
+// 在同一同意版本内复用已核验的树，避免每次界面轮询都重新解密整个书签库。
+let current;
+function runtime(permit) {
+  const {signal,id}=permit;
+  if(current?.signal===signal&&current.id===id)return current.service;
+  const driveFor=async s=>openVerified(await access.authorize(false,s,permit),s);
+  const service=createRuntime(driveFor,{allowPause:true,permit});
+  current={signal,id,service};
+  signal.addEventListener('abort',()=>{
+    service.clearCache();
+    if(current?.service===service)current=undefined;
+  },{once:true});
+  return service;
 }
-const {getState,preview,add,sync,nativeAction,backup,setPaused,save,view,clearCache}=createRuntime(driveFor,{allowPause:true});
-export {getState,preview,add,sync,nativeAction,backup,setPaused};
+const command=(name,allowStopped=false)=>(...args)=>
+  withConsent(permit=>runtime(permit)[name](...args),allowStopped);
+export const getState=command('getState',true),sync=command('sync',true),
+  nativeAction=command('nativeAction'),backup=command('backup'),setPaused=command('setPaused');
+export const preview=input=>withConsent(async permit=>{
+  const result=await runtime(permit).preview(input);
+  return permit.id?{...result,token:permit.id+'.'+result.token}:result;
+});
+export const add=input=>withConsent(permit=>{
+  if(!permit.id)return runtime(permit).add(input);
+  const prefix=permit.id+'.';
+  check(input.token?.startsWith(prefix),'此前的预览已失效，请重新核对。');
+  return runtime(permit).add({...input,token:input.token.slice(prefix.length)});
+});
+export const renewConsent=async token=>{await renew(token);return getState();};
+export const clearWithdrawn=(token,discard=false)=>discardLocal(token,discard,access.clear);
 
 function count(tree) {
   let books=0,folders=0;
@@ -36,7 +63,10 @@ function count(tree) {
   visit(tree);
   return books+' 条书签、'+folders+' 个文件夹';
 }
-export async function setup({demo=false}={}) {
+export const setup=options=>withConsent(permit=>prepare(permit,options));
+async function prepare(permit,{demo=false}={}) {
+  const {readStore,writeStore,track,bookmarks}=permit;
+  const {view,save}=runtime(permit);
   const prev=await readStore();
   check(!isReady(prev),'请先断开本机连接。');
   const unchanged=async()=>{
@@ -45,12 +75,12 @@ export async function setup({demo=false}={}) {
   };
   if(demo)return {complete:()=>exclusive(async()=>{
     await unchanged();
-    const key=await importKey(random());
+    const key=track(await importKey(random()));
     const data={...empty(),files:await initialFiles(key,demoTree)};
     return view(await save({key,demo:true,previous:prev},data));
   })};
 
-  const session=await access.authorize(true);
+  const session=await access.authorize(true,undefined,permit);
   const account=await session.account();
   const accountDigest=await digest(JSON.stringify(['bookmark-bridge/setup/1',account.id]));
   if(prev?.setupIntent)check(prev.setupIntent.accountDigest===accountDigest,mismatch);
@@ -66,14 +96,14 @@ export async function setup({demo=false}={}) {
   }
   const raw=vault?.key??random();
   try {
-    const key=await importKey(raw);
+    const key=track(await importKey(raw));
     if(prev?.data)check(vault&&prev.urlDigest===await fingerprint(account,vault),mismatch);
     const cat=vault?await remote.catalogue():null;
     const creating=!cat?.snapshot.revision;
     check(!creating||!prev?.data,mismatch);
     let forest,data,summary;
     if(creating) {
-      forest=await initialNative(globalThis.chrome.bookmarks);
+      forest=await initialNative(bookmarks);
       check(forest.tree.length,'云端和本机均为空。请先在有书签的浏览器中连接。');
       data={...empty(),files:await initialFiles(key,forest.tree)};
       await prepareFirst(key,data.files,false);
@@ -93,7 +123,7 @@ export async function setup({demo=false}={}) {
       try {
         await unchanged();
         check((await session.account()).id===account.id,mismatch);
-        if(creating)check(JSON.stringify(forest)===JSON.stringify(await initialNative(globalThis.chrome.bookmarks)),
+        if(creating)check(JSON.stringify(forest)===JSON.stringify(await initialNative(bookmarks)),
           '预览后原生书签已变化，请重新核对。');
         const live=vault??await remote.create(raw,remember);
         try {
@@ -111,12 +141,14 @@ export async function setup({demo=false}={}) {
   } catch(e) {raw.fill(0);throw e;}
 }
 
-export async function reauthorize() {
+export const reauthorize=()=>withConsent(async permit=>{
+  const {readStore}=permit;
+  const {save,sync}=runtime(permit);
   await exclusive(async()=>{
     const s=await readStore();
     check(isReady(s)&&!s.demo,change);
     check(!s.paused,'同步已暂停，请先恢复同步再重新授权。');
-    const session=await access.authorize(true);
+    const session=await access.authorize(true,undefined,permit);
     await openVerified(session,s);
     if(session.remember){
       await session.remember(s);
@@ -124,8 +156,10 @@ export async function reauthorize() {
     }
   });
   return sync();
-}
-export function lock() {
+});
+export const lock=()=>withConsent(permit=>{
+  const {readStore,writeStore}=permit;
+  const {view}=runtime(permit);
   return exclusive(async()=>{
     const s=await readStore();
     check(isReady(s),change);
@@ -135,12 +169,13 @@ export function lock() {
     const next=s.demo?{...s.previous}:{data:s.data,urlDigest:s.urlDigest,previousNative:s.previousNative,nativeKeep:s.nativeKeep};
     next.tag=crypto.randomUUID();
     await writeStore(next);
-    clearCache();
-    if(!s.demo&&!s.paused&&!s.authorization)await access.authorize(false).then(session=>session.forget()).catch(()=>{});
+    if(!s.demo&&!s.paused&&!s.authorization)await access.authorize(false,undefined,permit).then(session=>session.forget()).catch(()=>{});
     return view(next);
   });
-}
-export async function forgetLocal(confirmPending=false,token) {
+});
+export const forgetLocal=(confirmPending=false,token)=>withConsent(async permit=>{
+  const {readStore,writeStore}=permit;
+  const {view}=runtime(permit);
   // 确认框可能跨越另一个标签页中的编辑、重连或切换账号，不可沿用旧确认清除新缓存。
   const expected=token??(await readStore())?.tag;
   return exclusive(async()=>{
@@ -151,21 +186,22 @@ export async function forgetLocal(confirmPending=false,token) {
       '清除会舍弃未上传记录及本机写前备份，请先导出备份并明确确认。');
     const next={tag:crypto.randomUUID()};
     await writeStore(next);
-    clearCache();
     await access.clear?.();
     return view(next);
   });
-}
+});
 
 // 将当前库的写前备份解成标准 HTML，可在隔离配置中查看、选择性恢复。
-export async function exportBackup(file) {
-  const s=await readStore();
+export const exportBackup=file=>withConsent(async permit=>{
+  const s=await permit.readStore();
   check(isReady(s)&&!s.demo&&file?.size>0&&file.size<=64*1024*1024,'请选择本库的备份，最大 64 MiB。');
-  const files=await readBackup(s.key,await file.text());
+  const text=await file.text();
+  await permit.check();
+  const files=await readBackup(s.key,text);
   const {tree}=await materialize(s.key,files);
   const escape=value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
   const html=items=>'<DL><p>\n'+items.map(n=>n.children?
     '<DT><H3>'+escape(n.title)+'</H3>\n'+html(n.children):
     '<DT><A HREF="'+escape(n.url)+'">'+escape(n.title)+'</A>\n').join('')+'</DL><p>\n';
   return new Blob(['<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<meta charset="utf-8">\n<title>Bookmarks</title>\n<h1>Bookmarks</h1>\n',html(tree)],{type:'text/html'});
-}
+});

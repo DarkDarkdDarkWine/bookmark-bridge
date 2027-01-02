@@ -10,7 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 LOCALE_FILE = "_locales/zh_CN/messages.json"
 PACKAGE_FILES = frozenset("""
-    app.js background.js bridge.svg client-core.mjs client.mjs compact.mjs drive.mjs engine.mjs
+    app.js background.js bridge.svg client-core.mjs client.mjs compact.mjs consent.mjs drive.mjs engine.mjs
     icon-16.png icon-32.png icon-48.png icon-128.png identity.mjs index.html manifest.json
     native-check.mjs native-diff.mjs native-io.mjs native-panel.js native-project.mjs native.mjs
     privacy.html records.mjs store.mjs style.css

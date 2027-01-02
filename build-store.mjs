@@ -54,8 +54,8 @@ export async function buildStore(output,{browser='chrome',clientId='',publicKey=
   files.delete('gdrive.mjs');
   files.delete('audit-html.mjs');
   const m=JSON.parse(files.get('manifest.json'));
-  m.version=draft?'0.99.1':'1.0.0';
-  m.version_name=draft?m.version+' 商店占位草稿，禁止提交审核':release?m.version:clientId?'1.0.0 测试版':'1.0.0 离线预览';
+  m.version=draft?'0.99.1':'1.0.1';
+  m.version_name=draft?m.version+' 商店占位草稿，禁止提交审核':release?m.version:m.version+(clientId?' 测试版':' 离线预览');
   m.default_locale=locale;
   m.name='__MSG_extensionName__';
   m.description='__MSG_extensionDescription__';
@@ -76,7 +76,7 @@ export async function buildStore(output,{browser='chrome',clientId='',publicKey=
     'connect-src '+(clientId?'https://www.googleapis.com'+(relay?' '+brokerOrigin:''):"'none'"));
   files.set('manifest.json',JSON.stringify(m,null,2)+'\n');
   if(!clientId)files.set('background.js',"chrome.action.onClicked.addListener(()=>chrome.tabs.create({url:chrome.runtime.getURL('index.html')}));\n");
-  for(const name of ['client.mjs','drive.mjs','identity.mjs','privacy.html']) {
+  for(const name of ['client.mjs','consent.mjs','drive.mjs','identity.mjs','privacy.html']) {
     files.set(name,(await read(name)).replaceAll('../shared/public/','./').replaceAll('../google/','./'));
   }
   if(relay){
@@ -89,7 +89,14 @@ export async function buildStore(output,{browser='chrome',clientId='',publicKey=
   files.set('privacy.html',files.get('privacy.html')
     .replace('访问令牌由浏览器管理。',disclosure||'访问令牌由浏览器管理。')
     .replace('及 Chrome 网上应用店用户数据政策',browser==='edge'?'及 Microsoft Edge 加载项开发者政策':'及 Chrome 网上应用店用户数据政策'));
-  files.set('store.mjs',files.get('store.mjs').replace('bookmark-bridge-google-1','bookmark-bridge-direct-1'));
+  files.set('store.mjs',files.get('store.mjs').replace('bookmark-bridge-google-1','bookmark-bridge-direct-1')
+    .replace('async function access(', 'export async function access('));
+  // 加密记录由多个模块共用。仅在直连包中，逐条解密前检查本次操作是否已经撤回。
+  const records=files.get('records.mjs').toString();
+  const decrypt='const bytes=await crypto.subtle.decrypt(params(nonce,domain),key,decode(data));';
+  if(!records.includes(decrypt))throw Error('缺少停用检查位置。');
+  files.set('records.mjs',"import {checkKey} from './consent.mjs';\n"+records
+    .replace(decrypt,'checkKey(key);\n    '+decrypt+'\n    checkKey(key);'));
   files.set('native-panel.js',files.get('native-panel.js').replace('请另存密钥','请保留原 Drive 应用数据')
     .replace('hidden=!!live;', 'hidden=!!live||!!s?.paused;')
     .replace('hidden=!s?.nativeReview;', 'hidden=!s?.nativeReview||!!s?.paused;')
@@ -101,15 +108,17 @@ export async function buildStore(output,{browser='chrome',clientId='',publicKey=
     .replace('>连接 Google Drive</button>','>同意并连接 Google Drive</button>')
     .replace('      <button id="nativeSettings"',`      <button id="pause" hidden><svg class="icon"><use href="#i-time"/></svg><span id="pauseLabel">暂停同步</span></button>
       <button id="nativeSettings"`)
-    .replace('      <small id="backup"',`      <button id="clearLocal" hidden><svg class="icon"><use href="#i-trash"/></svg>清除本机数据</button>
+    .replace('      <small id="backup"',`      <button id="withdrawConsent" hidden><svg class="icon"><use href="#i-lock"/></svg>撤回本机同意</button>
+      <button id="clearLocal" hidden><svg class="icon"><use href="#i-trash"/></svg>清除本机数据</button>
       <a class="privacy-link" href="privacy.html" target="_blank" rel="noopener">隐私与数据删除</a>
       <small id="backup"`)
     .replace('      <button id="lock"',`      <button id="restoreFile" hidden><svg class="icon"><use href="#i-book"/></svg>从备份导出 HTML</button>
       <input type="file" id="backupFile" hidden accept=".bbcloud">
       <button id="reauth" hidden><svg class="icon"><use href="#i-sync"/></svg>重新授权</button>
       <button id="lock"`));
-  let app=files.get('app.js').replace('setup, lock, backup','setup, lock, backup, forgetLocal, reauthorize, exportBackup, setPaused')
+  let app=files.get('app.js').replace('setup, lock, backup','setup, lock, backup, forgetLocal, reauthorize, exportBackup, setPaused, withdrawConsent, renewConsent, clearWithdrawn, onConsentChange')
     .replace("const google = !!$('pair');",'')
+    .replace("$('setupForm').hidden = false;", "$('setupForm').hidden = !!state.withdrawn;")
     .replace('请妥善保管密钥','请保留原 Drive 应用数据')
     .replace('  const warning = failure', '  renderConnection();\n  const warning = failure')
     .replace("note('impact', state.demo ?", "note('impact', state.paused ? '同步已暂停，恢复同步后这次变更也会上传。' : state.demo ?");
@@ -120,7 +129,9 @@ export async function buildStore(output,{browser='chrome',clientId='',publicKey=
   files.set('style.css',files.get('style.css')+`
 .privacy-link { display:block; color:var(--muted); font-size:12px; padding:7px 12px 0 }
 .privacy-link:hover { color:var(--accent); text-decoration:underline }
-#clearLocal { color:var(--red) }
+#clearLocal,#clearWithdrawn { color:var(--red) }
+#withdrawn { display:grid; gap:12px }
+#withdrawn a { color:var(--accent); text-decoration:underline }
 #status[data-mode="paused"]::before { background:#da8a34 }
 .privacy { max-width: 720px; margin: 4vh auto; padding: 24px; line-height: 1.8; overflow: auto; height: 92vh }
 .privacy h2 { margin: 24px 0 8px }

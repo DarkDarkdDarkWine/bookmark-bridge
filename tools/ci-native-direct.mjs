@@ -219,8 +219,72 @@ async function pauseAndResume(a, b) {
   assert.equal(writes(), count + 1);
 }
 
-async function clearLocal(page, pending) {
-  await page.locator('#pause').click();
+async function withdrawn(page) {
+  await page.locator('#withdrawn').waitFor();
+  await page.locator('#renewConsent').waitFor();
+  assert.equal(await page.locator('#googleConnections').getAttribute('href'), 'https://myaccount.google.com/connections');
+  for (const id of ['library', 'sync', 'connect', 'newBookmark'])
+    assert.equal(await page.locator('#' + id).isVisible(), false, '撤回时仍可操作 ' + id);
+  assert.equal(await page.locator('#results a').count(), 0, '撤回后不应残留已解密的书签列表');
+}
+
+async function withdrawAndRenew(page) {
+  // 同一安装中的第二个标签页应立即停用。整个测试只使用临时资料及已拦截的模拟云端。
+  const other = await page.context().newPage();
+  other.on('pageerror', error => errors.push(error.message));
+  try {
+    // 仅在第二个临时标签中拦下一次账号查询。记录真正的 AbortSignal 事件，
+    // 不把刷新或关闭页面导致的网络中断当成扩展主动取消请求。
+    await other.addInitScript(() => {
+      const send = globalThis.fetch;
+      globalThis.fetch = (input, options) => {
+        if (sessionStorage.ciFetch !== 'next' ||
+            new URL(input.url ?? input, location.href).pathname !== '/drive/v3/about') return send(input, options);
+        const signal = options?.signal ?? input.signal;
+        if (!signal) throw Error('账号查询缺少中止信号');
+        sessionStorage.ciFetch = 'pending';
+        return new Promise((_, reject) => {
+          signal.addEventListener('abort', () => {
+            sessionStorage.ciFetch = 'aborted';
+            reject(signal.reason);
+          }, {once:true});
+        });
+      };
+    });
+    await other.goto(page.url());
+    await other.locator('#sync:enabled').waitFor();
+    await confirmAction(page, '#withdrawConsent', [false]);
+    await page.locator('#sync:enabled').waitFor();
+    const native = await tree(page), cloud = structuredClone(drive.files);
+    await other.evaluate(() => {sessionStorage.ciFetch = 'next';});
+    await other.locator('#sync').click();
+    await other.waitForFunction(() => sessionStorage.ciFetch === 'pending');
+    const before = countRequests(page);
+    await confirmAction(page, '#withdrawConsent', [true]);
+    await Promise.all([withdrawn(page), withdrawn(other)]);
+    assert.equal(await other.evaluate(() => sessionStorage.ciFetch), 'aborted', '跨页撤回应主动中止在途请求');
+    assert.deepEqual(await tree(page), native, '撤回同意不应改写原生收藏');
+    await other.reload();
+    await withdrawn(other);
+    const [item] = await matches(page);
+    await page.evaluate(id => chrome.bookmarks.update(id, {title:'撤回期间本机改名'}), item.id);
+    const changed = await tree(page);
+    await other.evaluate(() => window.dispatchEvent(new Event('online')));
+    await delay(3200); // 跨过后台书签事件去抖和至少一轮页面刷新。
+    await Promise.all([withdrawn(page), withdrawn(other)]);
+    await confirmAction(other, '#renewConsent', [false]);
+    await withdrawn(other);
+    await confirmAction(other, '#renewConsent', [true]);
+    await paused(other);
+    await page.reload();
+    await paused(page);
+    assert.deepEqual(await tree(page), changed, '同意后应保留撤回期间的本机修改');
+    assert.equal(countRequests(page), before, '撤回、刷新和重新同意不能发出 Drive 或授权请求');
+    assert.deepEqual(drive.files, cloud, '重新同意后仍须等待用户明确恢复同步');
+  } finally {await other.close();}
+}
+
+async function clearPaused(page, pending) {
   await paused(page);
   const native = await tree(page), before = countRequests(page), cloud = structuredClone(drive.files);
   const url = 'https://example.org/ci-local-only';
@@ -230,6 +294,15 @@ async function clearLocal(page, pending) {
     await page.locator('#url').fill(url);
     await page.locator('#preview').click();
     await page.locator('#confirm').click();
+    await page.locator('#results a[href="' + url + '"]').waitFor();
+    // 暂停且存在待传内容时依然可以撤回，取消第二次清除确认后保留这份内容。
+    await confirmAction(page, '#withdrawConsent', [true]);
+    await withdrawn(page);
+    await confirmAction(page, '#clearWithdrawn', [true, false]);
+    await page.reload();
+    await withdrawn(page);
+    await confirmAction(page, '#renewConsent', [true]);
+    await paused(page);
     await page.locator('#results a[href="' + url + '"]').waitFor();
   }
   const prompts = await confirmAction(page, '#clearLocal', pending ? [true, false] : [false]);
@@ -275,11 +348,14 @@ try {
   const [source, target] = args.includes('--wait-alarm') ? await receiveByAlarm(a, b) : [a, b];
   await pauseAndResume(source, target);
   if (args.includes('--operations')) await exerciseOperations(source, target, drive);
-  await clearLocal(source, false);
-  await clearLocal(target, true);
+  await source.locator('#pause').click();
+  await clearPaused(source, false);
+  await withdrawAndRenew(target);
+  await clearPaused(target, true);
   relay?.verify();
   assert.deepEqual(errors, []);
   console.log('双配置通过预览、建库、空端关联、原生改名、暂停刷新、恢复补发与清除本机数据检查。');
+  console.log('撤回同意会中止跨页在途请求，多页同步停用，重新同意只进入暂停，取消清除保留本机待传内容。');
 } catch (error) {
   if (errors.length) console.error(errors);
   throw error;

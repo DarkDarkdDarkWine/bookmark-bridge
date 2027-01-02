@@ -33,6 +33,7 @@ function setup() {
       assert.equal(init.credentials,'omit');
       assert.equal(init.redirect,'error');
       calls.push(pathname);
+      if(mock.hold)return mock.hold(init.signal);
       if(origin==='https://www.googleapis.com')return mock.allow?Response.json({user:{permissionId:'synthetic'}}):new Response(null,{status:401});
       assert.equal(origin,config.brokerOrigin);
       assert(!new Headers(init.headers).has('authorization'));
@@ -95,6 +96,32 @@ test('Edge 首次授权需要应用目录权限和离线凭据',async()=>{
     mock.grant=()=>({...grant(),...delta});
     await assert.rejects(mock.access.authorize(true),/未完成/);
   }
+});
+test('Edge 撤回时中止兑换和续期请求，迟到的登录结果不能发起兑换',async()=>{
+  for(const interactive of [true,false]) {
+    const mock=setup(),state={},controller=new AbortController(),started=Promise.withResolvers();
+    const permit={signal:controller.signal,check(){controller.signal.throwIfAborted();}};
+    if(!interactive){
+      await (await mock.access.authorize(true)).remember(state);
+      mock.time=3600000;
+    }
+    mock.hold=signal=>{
+      started.resolve(signal);
+      return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+    };
+    const waiting=mock.access.authorize(interactive,state,permit);
+    const signal=await started.promise;
+    controller.abort();
+    assert.equal(signal.aborted,true);
+    await assert.rejects(waiting);
+    assert.equal(mock.calls.at(-1),interactive?'/exchange':'/refresh');
+  }
+  const mock=setup(),controller=new AbortController();
+  const permit={signal:controller.signal,check(){controller.signal.throwIfAborted();}};
+  const redirect=mock.redirect;
+  mock.redirect=state=>{controller.abort();return redirect(state);};
+  await assert.rejects(mock.access.authorize(true,{},permit));
+  assert.deepEqual(mock.calls,[]);
 });
 test('Edge 测试与商店包只给授权服务和 Drive 联网权限，草稿包与凭据分离',async t=>{
   const root=await mkdtemp(join(tmpdir(),'bridge-verify-build-'));

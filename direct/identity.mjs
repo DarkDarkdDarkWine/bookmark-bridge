@@ -2,20 +2,27 @@
 export const scope='https://www.googleapis.com/auth/drive.appdata';
 const reconnect='Google Drive 授权不可用，请点击“重新授权”，选择原账号。';
 const origin='https://www.googleapis.com';
+export function requestSignal(permit,timeout) {
+  const limit=AbortSignal.timeout(timeout);
+  return permit?AbortSignal.any([permit.signal,limit]):limit;
+}
 
 export function createAccess({identity=globalThis.chrome?.identity,fetcher=globalThis.fetch,provider}={}) {
-  async function authorize(interactive=false,state) {
+  async function authorize(interactive=false,state,permit) {
+    await permit?.check();
     let grant;
-    if(provider)grant=await provider(interactive,state);
+    if(provider)grant=await provider(interactive,state,permit);
     else {
       if(!identity?.getAuthToken)throw Error('当前环境不支持此登录方式。请使用已配置授权的版本。');
       try {grant=await identity.getAuthToken({interactive,enableGranularPermissions:true});}
       catch {throw Error(interactive?'没有完成 Google 授权，请确认已登录浏览器并允许应用数据访问。':reconnect);}
     }
+    await permit?.check();
     const {token,grantedScopes}=grant||{};
     if(!token||grantedScopes&&!grantedScopes.includes(scope))throw Error(reconnect);
     let expired=false;
     async function forget() {
+      await permit?.check();
       expired=true;
       if(provider)await grant.forget();
       else await identity.removeCachedAuthToken({token});
@@ -28,10 +35,12 @@ export function createAccess({identity=globalThis.chrome?.identity,fetcher=globa
       const headers=new Headers(options.headers);
       headers.set('Authorization','Bearer '+token);
       let response;
+      await permit?.check();
       try {
         response=await fetcher(url.href,{...options,headers,credentials:'omit',redirect:'error',
-          referrerPolicy:'no-referrer',cache:'no-store',signal:AbortSignal.timeout(30000)});
+          referrerPolicy:'no-referrer',cache:'no-store',signal:requestSignal(permit,30000)});
       }catch {throw Error('无法连接 Google Drive，请检查网络后重试。');}
+      await permit?.check();
       if(response.status===401) {
         await forget().catch(()=>{});
         throw Error(reconnect);

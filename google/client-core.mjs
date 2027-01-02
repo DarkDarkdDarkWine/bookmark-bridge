@@ -2,7 +2,7 @@ import {syncDrive} from './compact.mjs';
 import {keepBaselines,collect,project,previewBinding,activate,stopBinding,reviewBatch,beforeFiles} from './native.mjs';
 import {selfCheck} from './native-check.mjs';
 import {check,plan,materialize} from './engine.mjs';
-import {readStore,writeStore,exclusive,stageLocal,backupText} from './store.mjs';
+import {readStore as readDefault,writeStore as writeDefault,exclusive,stageLocal,backupText} from './store.mjs';
 
 export const isReady=state=>!!(state?.key&&state?.data&&(state.demo||state.pair));
 export const pendingCount=data=>Object.keys(data.files).filter(name=>!data.confirmed[name]).length;
@@ -18,7 +18,8 @@ export const demoTree=[
   {title:'稍后阅读',children:[{title:'周末阅读清单',url:'https://read.example.org/week'}]}
 ];
 // 每个连接器共享相同的写前保护、原生关联和提交逻辑，授权及初始化由调用方提供。
-export function createRuntime(driveFor,{allowPause=false}={}) {
+export function createRuntime(driveFor,{allowPause=false,permit}={}) {
+  const readStore=permit?.readStore??readDefault,writeStore=permit?.writeStore??writeDefault;
   let cached;
   const paused=s=>allowPause&&s?.paused===true;
   const localStatus=s=>allowPause?{paused:paused(s),pending:s?.data?pendingCount(s.data):0,clearToken:s?.tag}:{};
@@ -72,7 +73,7 @@ export function createRuntime(driveFor,{allowPause=false}={}) {
     if(!next.demo&&!next.paused)void sync().catch(()=>{});
     return next;
   }
-  const bookmarks=()=>globalThis.chrome?.bookmarks;
+  const bookmarks=()=>permit?.bookmarks??globalThis.chrome?.bookmarks;
   function nativeFailure(s,e) {
     // 不把浏览器抛出的含私密网址的英文异常写进状态。
     const message=e?.message??'';
